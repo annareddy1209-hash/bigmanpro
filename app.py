@@ -14,9 +14,14 @@ from engines.multi_timeframe import (
     analyze_multi_timeframe,
 )
 
+from engines.market_structure import (
+    analyze_market_structure,
+)
+
 
 # ==========================================
 # BIGMAN — TRADING INTELLIGENCE TERMINAL
+# VERSION 0.6
 # ==========================================
 
 st.set_page_config(
@@ -101,7 +106,7 @@ mode = st.sidebar.selectbox(
 )
 
 st.sidebar.success("LIVE ORDERS DISABLED")
-st.sidebar.caption("BIGMAN | Development Build 0.5")
+st.sidebar.caption("BIGMAN | Development Build 0.6")
 
 
 # ==========================================
@@ -196,9 +201,10 @@ if page == "Dashboard":
     )
 
     st.info(
-        "Market data, charting and preliminary "
-        "multi-timeframe analysis are integrated. "
-        "Complete trade-signal generation is still under development."
+        "Market data, charting, multi-timeframe analysis "
+        "and preliminary SMC-002 market structure analysis "
+        "are integrated. Complete trade-signal generation "
+        "is still under development."
     )
 
 
@@ -477,21 +483,58 @@ elif page == "Strategy Engine":
 
                 try:
 
+                    # Multi-timeframe analysis
+
                     analysis = analyze_multi_timeframe(
                         market_data_by_timeframe=mtf_data,
                         preset=preset,
                     )
 
+                    # Map timeframe roles
+
+                    timeframe_roles = {
+                        "HTF": required_timeframes[0],
+                        "MTF": required_timeframes[1],
+                        "LTF": required_timeframes[2],
+                    }
+
+                    # Automatic SMC-002 analysis
+                    # for each selected timeframe
+
+                    structure_analysis = {}
+
+                    for role, timeframe in timeframe_roles.items():
+
+                        structure_analysis[role] = (
+                            analyze_market_structure(
+                                data=mtf_data[timeframe],
+                            )
+                        )
+
+                    # Save MTF results
+
                     st.session_state[
                         "bigman_strategy_analysis"
                     ] = analysis
+
+                    # Save structure results
+
+                    st.session_state[
+                        "bigman_structure_analysis"
+                    ] = structure_analysis
+
+                    # Save selection
 
                     st.session_state[
                         "bigman_strategy_analysis_selection"
                     ] = tuple(selection)
 
+                    st.session_state[
+                        "bigman_structure_analysis_selection"
+                    ] = tuple(selection)
+
                     st.success(
-                        "Multi-timeframe analysis completed."
+                        "Multi-timeframe and market structure analysis completed."
                     )
 
                 except Exception as error:
@@ -502,7 +545,17 @@ elif page == "Strategy Engine":
                     )
 
                     st.session_state.pop(
+                        "bigman_structure_analysis",
+                        None,
+                    )
+
+                    st.session_state.pop(
                         "bigman_strategy_analysis_selection",
+                        None,
+                    )
+
+                    st.session_state.pop(
+                        "bigman_structure_analysis_selection",
                         None,
                     )
 
@@ -511,7 +564,7 @@ elif page == "Strategy Engine":
                     )
 
         # ----------------------------------
-        # DISPLAY ANALYSIS
+        # READ SAVED ANALYSIS
         # ----------------------------------
 
         analysis = st.session_state.get(
@@ -522,12 +575,28 @@ elif page == "Strategy Engine":
             "bigman_strategy_analysis_selection"
         )
 
+        structure_analysis = st.session_state.get(
+            "bigman_structure_analysis"
+        )
+
+        structure_selection = st.session_state.get(
+            "bigman_structure_analysis_selection"
+        )
+
+        # ----------------------------------
+        # DISPLAY ANALYSIS
+        # ----------------------------------
+
         if (
             analysis is not None
             and analysis_selection == tuple(selection)
         ):
 
             st.divider()
+
+            # ==================================
+            # SECTION 1 — TIMEFRAME MARKET BIAS
+            # ==================================
 
             st.subheader("1. Timeframe Market Bias")
 
@@ -567,6 +636,10 @@ elif page == "Strategy Engine":
 
             st.divider()
 
+            # ==================================
+            # SECTION 2 — MTF ALIGNMENT
+            # ==================================
+
             st.subheader("2. Multi-Timeframe Alignment")
 
             alignment = analysis["alignment"]
@@ -589,7 +662,223 @@ elif page == "Strategy Engine":
 
             st.divider()
 
-            st.subheader("3. Strategy Permission")
+            # ==================================
+            # SECTION 3 — SMC-002 STRUCTURE
+            # ==================================
+
+            st.subheader(
+                "3. SMC-002 Market Structure Analysis"
+            )
+
+            if (
+                structure_analysis is not None
+                and structure_selection == tuple(selection)
+            ):
+
+                for role in roles:
+
+                    result = structure_analysis[role]
+
+                    timeframe = timeframe_roles[role]
+
+                    with st.expander(
+                        f"{role} — {timeframe} Structure",
+                        expanded=True,
+                    ):
+
+                        col1, col2, col3 = st.columns(3)
+
+                        col1.metric(
+                            "Market Bias",
+                            result["market_bias"],
+                        )
+
+                        col2.metric(
+                            "Structure Event",
+                            result["structure_event"],
+                        )
+
+                        col3.metric(
+                            "Confirmed Swings",
+                            result["swing_count"],
+                        )
+
+                        st.caption(
+                            result["market_bias_reason"]
+                        )
+
+                        st.write(
+                            "Latest candle close:",
+                            result["latest_close"],
+                        )
+
+                        st.write(
+                            "Structure event reason:",
+                            result["structure_event_reason"],
+                        )
+
+                        st.divider()
+
+                        st.write("**Candidate Structure Levels**")
+
+                        high = result.get(
+                            "latest_swing_high"
+                        )
+
+                        low = result.get(
+                            "latest_swing_low"
+                        )
+
+                        protected_high = result.get(
+                            "candidate_protected_high"
+                        )
+
+                        protected_low = result.get(
+                            "candidate_protected_low"
+                        )
+
+                        level_col1, level_col2 = st.columns(2)
+
+                        with level_col1:
+
+                            if high is not None:
+
+                                st.write(
+                                    "Latest swing high:",
+                                    high["price"],
+                                )
+
+                            else:
+
+                                st.write(
+                                    "Latest swing high: Not available"
+                                )
+
+                            if protected_high is not None:
+
+                                st.write(
+                                    "Candidate protected high:",
+                                    protected_high["price"],
+                                )
+
+                            else:
+
+                                st.write(
+                                    "Candidate protected high: Not identified"
+                                )
+
+                        with level_col2:
+
+                            if low is not None:
+
+                                st.write(
+                                    "Latest swing low:",
+                                    low["price"],
+                                )
+
+                            else:
+
+                                st.write(
+                                    "Latest swing low: Not available"
+                                )
+
+                            if protected_low is not None:
+
+                                st.write(
+                                    "Candidate protected low:",
+                                    protected_low["price"],
+                                )
+
+                            else:
+
+                                st.write(
+                                    "Candidate protected low: Not identified"
+                                )
+
+                        st.divider()
+
+                        # Pullback information
+
+                        st.write("**SMC-002 Pullback Analysis**")
+
+                        pullback = result.get(
+                            "pullback",
+                            {},
+                        )
+
+                        if pullback.get("available"):
+
+                            pullback_col1, pullback_col2 = (
+                                st.columns(2)
+                            )
+
+                            pullback_col1.metric(
+                                "Retracement",
+                                f'{pullback["retracement_percent"]}%',
+                            )
+
+                            pullback_col2.metric(
+                                "40% Rule",
+                                (
+                                    "VALID"
+                                    if pullback["valid"]
+                                    else "INVALID"
+                                ),
+                            )
+
+                            st.write(
+                                "Impulse start:",
+                                pullback["impulse_start"],
+                            )
+
+                            st.write(
+                                "Impulse end:",
+                                pullback["impulse_end"],
+                            )
+
+                            st.write(
+                                "Pullback price:",
+                                pullback["pullback_price"],
+                            )
+
+                        else:
+
+                            st.warning(
+                                pullback.get(
+                                    "reason",
+                                    "Pullback not available.",
+                                )
+                            )
+
+                        st.divider()
+
+                        # CHoCH limitation
+
+                        st.info(
+                            "CHoCH tracking is not evaluated automatically "
+                            "because previous market direction and a "
+                            "validated protected swing are not yet supplied."
+                        )
+
+                st.caption(
+                    "Swing-based pullbacks and protected levels are candidates. "
+                    "They are not yet fully validated SMC structure."
+                )
+
+            else:
+
+                st.warning(
+                    "Market structure analysis is unavailable for this selection. "
+                    "Run Strategy Analysis again."
+                )
+
+            st.divider()
+
+            # ==================================
+            # SECTION 4 — STRATEGY PERMISSION
+            # ==================================
+
+            st.subheader("4. Strategy Permission")
 
             if alignment["buy_allowed_by_alignment"]:
 
@@ -631,24 +920,64 @@ elif page == "Strategy Engine":
 
             st.divider()
 
-            st.subheader("4. Engine Status")
+            # ==================================
+            # SECTION 5 — ENGINE STATUS
+            # ==================================
 
-            st.write("Market bias: Analysed")
-            st.write("MTF alignment: Evaluated")
-            st.write("BOS / CHoCH: Not yet integrated here")
-            st.write("Liquidity confirmation: Not yet integrated here")
-            st.write("Order Block confirmation: Not yet integrated here")
-            st.write("FVG confirmation: Not yet integrated here")
-            st.write("Risk validation: Not yet integrated here")
+            st.subheader("5. Engine Status")
+
+            st.write(
+                "Market bias: Integrated"
+            )
+
+            st.write(
+                "MTF alignment: Integrated"
+            )
+
+            st.write(
+                "Confirmed swing detection: Integrated"
+            )
+
+            st.write(
+                "Candidate BOS detection: Integrated"
+            )
+
+            st.write(
+                "Candidate pullback analysis: Integrated"
+            )
+
+            st.write(
+                "Validated protected swing tracking: Pending"
+            )
+
+            st.write(
+                "Automatic CHoCH tracking: Pending"
+            )
+
+            st.write(
+                "Liquidity confirmation: Not yet integrated"
+            )
+
+            st.write(
+                "Order Block confirmation: Not yet integrated"
+            )
+
+            st.write(
+                "FVG confirmation: Not yet integrated"
+            )
+
+            st.write(
+                "Risk validation: Not yet integrated"
+            )
 
             st.success(
                 "LIVE ORDERS DISABLED"
             )
 
             st.caption(
-                "BIGMAN currently performs preliminary market-bias "
-                "and timeframe-alignment analysis. It does not "
-                "generate executable trading signals."
+                "BIGMAN performs preliminary market-bias, "
+                "multi-timeframe and SMC-002 structure analysis. "
+                "It does not generate executable trading signals."
             )
 
         elif analysis is not None:
@@ -734,7 +1063,7 @@ elif page == "System Status":
     st.title("⚙️ BIGMAN System Status")
 
     st.write("Application: BIGMAN")
-    st.write("Version: 0.5")
+    st.write("Version: 0.6")
     st.write("Trading mode:", mode)
 
     st.divider()
@@ -756,6 +1085,7 @@ elif page == "System Status":
     st.write("Swing detection engine: Integrated")
     st.write("Market bias engine: Integrated")
     st.write("Multi-timeframe engine: Integrated")
+    st.write("Market structure engine: Integrated")
     st.write("Liquidity engine: Available")
     st.write("Order Block engine: Available")
     st.write("FVG engine: Available")
