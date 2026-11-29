@@ -2,7 +2,7 @@
 # ==========================================
 # BIGMAN — MARKET STRUCTURE ENGINE
 # Strategy Reference: SMC-002
-# Version: 0.2
+# Version: 0.3
 # ==========================================
 
 import math
@@ -11,7 +11,6 @@ from engines.swing_detection import detect_swing_points
 
 
 VALID_DIRECTIONS = ("bullish", "bearish")
-
 MINIMUM_PULLBACK_PERCENT = 40.0
 
 
@@ -21,12 +20,8 @@ MINIMUM_PULLBACK_PERCENT = 40.0
 
 def _valid_price(value):
     """Check whether a value is a finite numeric price."""
-
     try:
-        return (
-            value is not None
-            and math.isfinite(float(value))
-        )
+        return value is not None and math.isfinite(float(value))
     except (TypeError, ValueError, OverflowError):
         return False
 
@@ -42,6 +37,37 @@ def _validate_direction(direction):
     return direction
 
 
+def _validate_ohlc(data):
+    required = ["open", "high", "low", "close"]
+
+    if data is None or data.empty:
+        raise ValueError("Market data is empty.")
+
+    missing = [
+        column for column in required
+        if column not in data.columns
+    ]
+
+    if missing:
+        raise ValueError(
+            f"Missing OHLC columns: {missing}"
+        )
+
+    for column in required:
+        if not all(
+            _valid_price(value)
+            for value in data[column]
+        ):
+            raise ValueError(
+                f"Invalid numeric values in {column}."
+            )
+
+    if len(data) < 3:
+        raise ValueError(
+            "At least three candles are required."
+        )
+
+
 # ==========================================
 # PULLBACK VALIDATION
 # ==========================================
@@ -50,8 +76,6 @@ def is_valid_pullback(
     retracement_percent,
     minimum_percent=MINIMUM_PULLBACK_PERCENT,
 ):
-    """Validate the minimum SMC-002 pullback."""
-
     if not _valid_price(retracement_percent):
         return False
 
@@ -76,18 +100,6 @@ def calculate_retracement_percent(
     pullback_price,
     direction,
 ):
-    """
-    Calculate pullback as a percentage of the impulse.
-
-    Bullish:
-        Impulse moves upward.
-        Pullback moves downward.
-
-    Bearish:
-        Impulse moves downward.
-        Pullback moves upward.
-    """
-
     direction = _validate_direction(direction)
 
     prices = [
@@ -108,7 +120,6 @@ def calculate_retracement_percent(
     if direction == "bullish":
         impulse_size = impulse_end - impulse_start
         pullback_size = impulse_end - pullback_price
-
     else:
         impulse_size = impulse_start - impulse_end
         pullback_size = pullback_price - impulse_end
@@ -135,13 +146,6 @@ def get_confirmed_structure_levels(
     left_bars=2,
     right_bars=2,
 ):
-    """
-    Extract the latest confirmed swing high and low.
-
-    These are candidate structure levels.
-    They are not automatically protected swings.
-    """
-
     swings = detect_swing_points(
         data,
         left_bars=left_bars,
@@ -184,10 +188,7 @@ def confirm_bos(
     candle_close,
     swing_level,
 ):
-    """
-    Confirm BOS using candle close.
-    Wick-only breaks are rejected.
-    """
+    """BOS requires a candle close beyond the swing."""
 
     direction = _validate_direction(direction)
 
@@ -216,14 +217,12 @@ def confirm_choch(
     protected_swing,
 ):
     """
-    Check a potential change of character.
+    direction represents the PREVIOUS direction.
 
-    direction means the PREVIOUS market direction.
-
-    Previous bullish structure:
+    Previous bullish:
         Close below protected low = bearish CHoCH.
 
-    Previous bearish structure:
+    Previous bearish:
         Close above protected high = bullish CHoCH.
     """
 
@@ -255,12 +254,6 @@ def evaluate_structure_event(
     swing_low,
     protected_swing=None,
 ):
-    """
-    Evaluate supplied structure levels.
-
-    CHoCH is checked before BOS.
-    """
-
     direction = _validate_direction(direction)
 
     if confirm_choch(
@@ -290,16 +283,156 @@ def evaluate_structure_event(
 
 
 # ==========================================
+# HISTORICAL PROTECTED SWING VALIDATION
+# ==========================================
+
+def _find_latest_protected_structure(data, swings):
+    """
+    Identify a candidate protected swing from a historical
+    close-confirmed BOS.
+
+    Bullish BOS:
+        A confirmed swing low precedes a confirmed swing high.
+        A later candle closes above that swing high.
+        The preceding swing low becomes the protected low.
+
+    Bearish BOS:
+        A confirmed swing high precedes a confirmed swing low.
+        A later candle closes below that swing low.
+        The preceding swing high becomes the protected high.
+
+    The latest candle is excluded from historical direction
+    detection so it can be evaluated separately for CHoCH/BOS.
+    """
+
+    events = []
+
+    historical_end = len(data) - 1
+
+    for position, swing in enumerate(swings):
+
+        swing_type = swing["type"]
+        confirmation_index = swing.get(
+            "confirmation_index",
+            swing.get("index", 0),
+        )
+
+        try:
+            confirmation_index = int(confirmation_index)
+        except (TypeError, ValueError):
+            continue
+
+        # Bullish BOS candidate
+        if swing_type == "swing_high":
+
+            previous_lows = [
+                item for item in swings[:position]
+                if item["type"] == "swing_low"
+            ]
+
+            if not previous_lows:
+                continue
+
+            protected = previous_lows[-1]
+
+            for candle_index in range(
+                confirmation_index + 1,
+                historical_end,
+            ):
+                close = float(
+                    data.iloc[candle_index]["close"]
+                )
+
+                if close > float(swing["price"]):
+                    events.append({
+                        "direction": "bullish",
+                        "event": "BOS",
+                        "break_index": candle_index,
+                        "protected_swing": protected,
+                        "broken_swing": swing,
+                    })
+                    break
+
+        # Bearish BOS candidate
+        elif swing_type == "swing_low":
+
+            previous_highs = [
+                item for item in swings[:position]
+                if item["type"] == "swing_high"
+            ]
+
+            if not previous_highs:
+                continue
+
+            protected = previous_highs[-1]
+
+            for candle_index in range(
+                confirmation_index + 1,
+                historical_end,
+            ):
+                close = float(
+                    data.iloc[candle_index]["close"]
+                )
+
+                if close < float(swing["price"]):
+                    events.append({
+                        "direction": "bearish",
+                        "event": "BOS",
+                        "break_index": candle_index,
+                        "protected_swing": protected,
+                        "broken_swing": swing,
+                    })
+                    break
+
+    if not events:
+        return {
+            "available": False,
+            "direction": None,
+            "event": "NONE",
+            "protected_high": None,
+            "protected_low": None,
+            "break_index": None,
+            "reason": (
+                "No historical close-confirmed BOS "
+                "with a preceding confirmed swing was found."
+            ),
+        }
+
+    latest_event = max(
+        events,
+        key=lambda item: item["break_index"],
+    )
+
+    direction = latest_event["direction"]
+    protected = latest_event["protected_swing"]
+
+    result = {
+        "available": True,
+        "direction": direction,
+        "event": "BOS",
+        "protected_high": None,
+        "protected_low": None,
+        "break_index": latest_event["break_index"],
+        "broken_swing": latest_event["broken_swing"],
+        "reason": (
+            "Protected level identified from a historical "
+            "close-confirmed BOS and preceding confirmed swing."
+        ),
+    }
+
+    if direction == "bullish":
+        result["protected_low"] = protected
+    else:
+        result["protected_high"] = protected
+
+    return result
+
+
+# ==========================================
 # AUTOMATIC PULLBACK ANALYSIS
 # ==========================================
 
 def _analyze_latest_pullback(swings, direction):
-    """
-    Find a candidate impulse and subsequent pullback.
-
-    This is a swing-based estimate, not a complete
-    validation of every SMC-002 swing condition.
-    """
 
     if direction == "bullish":
 
@@ -346,7 +479,9 @@ def _analyze_latest_pullback(swings, direction):
                 "impulse_start": impulse_start,
                 "impulse_end": impulse_end,
                 "pullback_price": pullback_price,
-                "retracement_percent": round(percentage, 2),
+                "retracement_percent": round(
+                    percentage, 2
+                ),
                 "valid": is_valid_pullback(percentage),
                 "minimum_required_percent": (
                     MINIMUM_PULLBACK_PERCENT
@@ -398,7 +533,9 @@ def _analyze_latest_pullback(swings, direction):
                 "impulse_start": impulse_start,
                 "impulse_end": impulse_end,
                 "pullback_price": pullback_price,
-                "retracement_percent": round(percentage, 2),
+                "retracement_percent": round(
+                    percentage, 2
+                ),
                 "valid": is_valid_pullback(percentage),
                 "minimum_required_percent": (
                     MINIMUM_PULLBACK_PERCENT
@@ -431,17 +568,27 @@ def analyze_market_structure(
     right_bars=2,
 ):
     """
-    Analyse confirmed swings and candidate structure events.
+    Analyse market structure using confirmed swings.
 
-    Important:
-    - Previous direction must be supplied to evaluate CHoCH.
-    - Candidate protected swings are not independently
-      proven protected levels.
-    - BOS/CHoCH require candle-close confirmation.
-    - This function does not generate trade entries.
+    Previous direction:
+        Optional manual override.
+
+    Automatic direction:
+        Derived from the latest historical close-confirmed BOS.
+
+    CHoCH:
+        Requires a close beyond the validated candidate
+        protected swing.
+
+    BOS:
+        Requires a close beyond the latest confirmed swing.
+
+    No trade signals or live orders are generated.
     """
 
     from engines.market_bias import analyze_market_bias
+
+    _validate_ohlc(data)
 
     if previous_direction is not None:
         previous_direction = _validate_direction(
@@ -461,7 +608,6 @@ def analyze_market_structure(
     )
 
     current_bias = bias_result["bias"]
-
     latest_close = float(data.iloc[-1]["close"])
 
     latest_high = next(
@@ -480,92 +626,125 @@ def analyze_market_structure(
         None,
     )
 
-    # Candidate protected levels
+    historical_structure = (
+        _find_latest_protected_structure(
+            data,
+            swings,
+        )
+    )
+
+    # Use supplied previous direction when available.
+    if previous_direction is not None:
+        active_direction = previous_direction
+        direction_source = "MANUAL_INPUT"
+    else:
+        active_direction = historical_structure["direction"]
+        direction_source = (
+            "HISTORICAL_CONFIRMED_BOS"
+            if active_direction
+            else "NOT_ESTABLISHED"
+        )
+
     protected_high = None
     protected_low = None
 
-    if current_bias == "BULLISH":
-        protected_low = latest_low
+    # Only use a historical protected level if its direction
+    # matches the active previous direction.
+    if (
+        historical_structure["available"]
+        and active_direction == historical_structure["direction"]
+    ):
+        protected_high = historical_structure["protected_high"]
+        protected_low = historical_structure["protected_low"]
 
-    elif current_bias == "BEARISH":
-        protected_high = latest_high
+    # ======================================
+    # CURRENT CANDLE EVENT
+    # ======================================
 
-    # Determine structure event
     event = "NONE"
-    event_reason = (
-        "No confirmed structure break detected."
-    )
+    event_reason = "No confirmed structure break detected."
 
-    if previous_direction == "bullish":
+    if active_direction == "bullish":
 
-        if protected_low is not None and confirm_choch(
-            "bullish",
-            latest_close,
-            protected_low["price"],
+        if (
+            protected_low is not None
+            and confirm_choch(
+                "bullish",
+                latest_close,
+                protected_low["price"],
+            )
         ):
             event = "CHoCH"
             event_reason = (
-                "Close broke below the candidate protected low."
+                "Bearish CHoCH: latest candle closed below "
+                "the historically validated protected low."
             )
 
-        elif current_bias == "BULLISH" and confirm_bos(
-            "bullish",
-            latest_close,
-            latest_high["price"] if latest_high else None,
+        elif (
+            latest_high is not None
+            and confirm_bos(
+                "bullish",
+                latest_close,
+                latest_high["price"],
+            )
         ):
             event = "BOS"
             event_reason = (
-                "Close broke above the latest confirmed swing high."
+                "Bullish BOS: latest candle closed above "
+                "the latest confirmed swing high."
             )
 
-    elif previous_direction == "bearish":
+    elif active_direction == "bearish":
 
-        if protected_high is not None and confirm_choch(
-            "bearish",
-            latest_close,
-            protected_high["price"],
+        if (
+            protected_high is not None
+            and confirm_choch(
+                "bearish",
+                latest_close,
+                protected_high["price"],
+            )
         ):
             event = "CHoCH"
             event_reason = (
-                "Close broke above the candidate protected high."
+                "Bullish CHoCH: latest candle closed above "
+                "the historically validated protected high."
             )
 
-        elif current_bias == "BEARISH" and confirm_bos(
-            "bearish",
-            latest_close,
-            latest_low["price"] if latest_low else None,
+        elif (
+            latest_low is not None
+            and confirm_bos(
+                "bearish",
+                latest_close,
+                latest_low["price"],
+            )
         ):
             event = "BOS"
             event_reason = (
-                "Close broke below the latest confirmed swing low."
+                "Bearish BOS: latest candle closed below "
+                "the latest confirmed swing low."
             )
 
-    elif current_bias == "BULLISH" and confirm_bos(
-        "bullish",
-        latest_close,
-        latest_high["price"] if latest_high else None,
-    ):
-        event = "BOS"
+    else:
         event_reason = (
-            "Close broke above the latest confirmed swing high."
+            "Previous structural direction is not established. "
+            "A protected-swing CHoCH cannot yet be confirmed."
         )
 
-    elif current_bias == "BEARISH" and confirm_bos(
-        "bearish",
-        latest_close,
-        latest_low["price"] if latest_low else None,
-    ):
-        event = "BOS"
-        event_reason = (
-            "Close broke below the latest confirmed swing low."
-        )
+        # A directional bias alone is not sufficient to
+        # establish a protected swing or previous direction.
 
-    # Pullback analysis
+    # ======================================
+    # PULLBACK ANALYSIS
+    # ======================================
+
     pullback = {
         "available": False,
         "valid": False,
         "retracement_percent": None,
         "reason": "Directional structure is not confirmed.",
+        "minimum_required_percent": (
+            MINIMUM_PULLBACK_PERCENT
+        ),
     }
 
     if current_bias in ("BULLISH", "BEARISH"):
@@ -583,12 +762,26 @@ def analyze_market_structure(
         "swing_count": len(swings),
         "latest_swing_high": latest_high,
         "latest_swing_low": latest_low,
+
+        # Compatibility keys used by the existing app.
         "candidate_protected_high": protected_high,
         "candidate_protected_low": protected_low,
-        "previous_direction": previous_direction,
+
+        # Explicit validation details.
+        "protected_high": protected_high,
+        "protected_low": protected_low,
+        "protected_structure_validated": (
+            protected_high is not None
+            or protected_low is not None
+        ),
+        "historical_structure": historical_structure,
+        "previous_direction": active_direction,
+        "direction_source": direction_source,
         "structure_event": event,
         "structure_event_reason": event_reason,
         "pullback": pullback,
+
+        # Safety controls.
         "trade_signal": "NOT_GENERATED",
         "live_orders_enabled": False,
     }
@@ -602,15 +795,19 @@ def get_engine_status():
     return {
         "engine": "Market Structure Engine",
         "strategy": "SMC-002",
-        "status": "FOUNDATION READY",
+        "version": "0.3",
+        "status": "VALIDATION FOUNDATION",
         "minimum_pullback_percent": (
             MINIMUM_PULLBACK_PERCENT
         ),
         "wick_only_breaks": False,
         "automatic_swing_detection": True,
         "automatic_structure_analysis": True,
+        "historical_bos_direction_tracking": True,
         "protected_swing_detection": (
-            "CANDIDATE ONLY — requires validation"
+            "HISTORICAL BOS-BASED CANDIDATE VALIDATION"
         ),
+        "automatic_choch_tracking": True,
         "generates_trade_signals": False,
+        "live_orders_enabled": False,
     }
