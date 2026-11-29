@@ -21,7 +21,7 @@ from engines.market_structure import (
 
 # ==========================================
 # BIGMAN — TRADING INTELLIGENCE TERMINAL
-# VERSION 0.6
+# VERSION 0.7
 # ==========================================
 
 st.set_page_config(
@@ -67,6 +67,35 @@ div[data-testid="stMetric"] {
 
 
 # ==========================================
+# DISPLAY HELPERS
+# ==========================================
+
+def get_level_price(level):
+    """
+    Safely extracts a price from a structure level.
+    Supports either a dictionary or numeric value.
+    """
+
+    if level is None:
+        return None
+
+    if isinstance(level, dict):
+        return level.get("price")
+
+    return level
+
+
+def display_level(label, level):
+
+    price = get_level_price(level)
+
+    if price is not None:
+        st.write(f"{label}: {price}")
+    else:
+        st.write(f"{label}: Not identified")
+
+
+# ==========================================
 # LOAD STRATEGY DATA
 # ==========================================
 
@@ -106,7 +135,7 @@ mode = st.sidebar.selectbox(
 )
 
 st.sidebar.success("LIVE ORDERS DISABLED")
-st.sidebar.caption("BIGMAN | Development Build 0.6")
+st.sidebar.caption("BIGMAN | Development Build 0.7")
 
 
 # ==========================================
@@ -483,23 +512,16 @@ elif page == "Strategy Engine":
 
                 try:
 
-                    # Multi-timeframe analysis
-
                     analysis = analyze_multi_timeframe(
                         market_data_by_timeframe=mtf_data,
                         preset=preset,
                     )
-
-                    # Map timeframe roles
 
                     timeframe_roles = {
                         "HTF": required_timeframes[0],
                         "MTF": required_timeframes[1],
                         "LTF": required_timeframes[2],
                     }
-
-                    # Automatic SMC-002 analysis
-                    # for each selected timeframe
 
                     structure_analysis = {}
 
@@ -511,19 +533,13 @@ elif page == "Strategy Engine":
                             )
                         )
 
-                    # Save MTF results
-
                     st.session_state[
                         "bigman_strategy_analysis"
                     ] = analysis
 
-                    # Save structure results
-
                     st.session_state[
                         "bigman_structure_analysis"
                     ] = structure_analysis
-
-                    # Save selection
 
                     st.session_state[
                         "bigman_strategy_analysis_selection"
@@ -534,7 +550,7 @@ elif page == "Strategy Engine":
                     ] = tuple(selection)
 
                     st.success(
-                        "Multi-timeframe and market structure analysis completed."
+                        "Multi-timeframe and v0.3 market structure analysis completed."
                     )
 
                 except Exception as error:
@@ -679,7 +695,9 @@ elif page == "Strategy Engine":
 
                     result = structure_analysis[role]
 
-                    timeframe = timeframe_roles[role]
+                    timeframe = required_timeframes[
+                        roles.index(role)
+                    ]
 
                     with st.expander(
                         f"{role} — {timeframe} Structure",
@@ -690,36 +708,105 @@ elif page == "Strategy Engine":
 
                         col1.metric(
                             "Market Bias",
-                            result["market_bias"],
+                            result.get(
+                                "market_bias",
+                                "UNKNOWN",
+                            ),
                         )
 
                         col2.metric(
                             "Structure Event",
-                            result["structure_event"],
+                            result.get(
+                                "structure_event",
+                                "UNKNOWN",
+                            ),
                         )
 
                         col3.metric(
                             "Confirmed Swings",
-                            result["swing_count"],
+                            result.get(
+                                "swing_count",
+                                0,
+                            ),
                         )
 
                         st.caption(
-                            result["market_bias_reason"]
+                            result.get(
+                                "market_bias_reason",
+                                "No market-bias explanation available.",
+                            )
                         )
 
                         st.write(
                             "Latest candle close:",
-                            result["latest_close"],
+                            result.get("latest_close"),
                         )
 
                         st.write(
                             "Structure event reason:",
-                            result["structure_event_reason"],
+                            result.get(
+                                "structure_event_reason",
+                                "No event explanation available.",
+                            ),
                         )
+
+                        # --------------------------
+                        # DIRECTION TRACKING
+                        # --------------------------
 
                         st.divider()
 
-                        st.write("**Candidate Structure Levels**")
+                        st.write("**Historical Structure Tracking**")
+
+                        direction_col1, direction_col2 = (
+                            st.columns(2)
+                        )
+
+                        direction_col1.write(
+                            "Previous direction:",
+                            result.get(
+                                "previous_direction",
+                                "Not established",
+                            ),
+                        )
+
+                        direction_col2.write(
+                            "Direction source:",
+                            result.get(
+                                "direction_source",
+                                "Not available",
+                            ),
+                        )
+
+                        historical = result.get(
+                            "historical_structure"
+                        )
+
+                        if historical is not None:
+
+                            st.write(
+                                "Historical structure result:"
+                            )
+
+                            if isinstance(historical, dict):
+                                st.json(historical)
+                            else:
+                                st.write(historical)
+
+                        else:
+
+                            st.info(
+                                "No historical BOS structure was identified "
+                                "by the current engine."
+                            )
+
+                        # --------------------------
+                        # CANDIDATE LEVELS
+                        # --------------------------
+
+                        st.divider()
+
+                        st.write("**Latest Confirmed Swing Levels**")
 
                         high = result.get(
                             "latest_swing_high"
@@ -729,75 +816,88 @@ elif page == "Strategy Engine":
                             "latest_swing_low"
                         )
 
-                        protected_high = result.get(
-                            "candidate_protected_high"
-                        )
-
-                        protected_low = result.get(
-                            "candidate_protected_low"
-                        )
-
                         level_col1, level_col2 = st.columns(2)
 
                         with level_col1:
-
-                            if high is not None:
-
-                                st.write(
-                                    "Latest swing high:",
-                                    high["price"],
-                                )
-
-                            else:
-
-                                st.write(
-                                    "Latest swing high: Not available"
-                                )
-
-                            if protected_high is not None:
-
-                                st.write(
-                                    "Candidate protected high:",
-                                    protected_high["price"],
-                                )
-
-                            else:
-
-                                st.write(
-                                    "Candidate protected high: Not identified"
-                                )
+                            display_level(
+                                "Latest swing high",
+                                high,
+                            )
 
                         with level_col2:
+                            display_level(
+                                "Latest swing low",
+                                low,
+                            )
 
-                            if low is not None:
+                        st.write("**Candidate Protected Levels**")
 
-                                st.write(
-                                    "Latest swing low:",
-                                    low["price"],
-                                )
+                        candidate_col1, candidate_col2 = (
+                            st.columns(2)
+                        )
 
-                            else:
+                        with candidate_col1:
+                            display_level(
+                                "Candidate protected high",
+                                result.get(
+                                    "candidate_protected_high"
+                                ),
+                            )
 
-                                st.write(
-                                    "Latest swing low: Not available"
-                                )
+                        with candidate_col2:
+                            display_level(
+                                "Candidate protected low",
+                                result.get(
+                                    "candidate_protected_low"
+                                ),
+                            )
 
-                            if protected_low is not None:
-
-                                st.write(
-                                    "Candidate protected low:",
-                                    protected_low["price"],
-                                )
-
-                            else:
-
-                                st.write(
-                                    "Candidate protected low: Not identified"
-                                )
+                        # --------------------------
+                        # VALIDATED PROTECTED LEVELS
+                        # --------------------------
 
                         st.divider()
 
-                        # Pullback information
+                        st.write("**Protected Structure Validation**")
+
+                        validated = result.get(
+                            "protected_structure_validated",
+                            False,
+                        )
+
+                        if validated:
+
+                            st.success(
+                                "Protected structure marked as validated by the engine."
+                            )
+
+                        else:
+
+                            st.warning(
+                                "Protected structure is not validated."
+                            )
+
+                        protected_col1, protected_col2 = (
+                            st.columns(2)
+                        )
+
+                        with protected_col1:
+                            display_level(
+                                "Validated protected high",
+                                result.get("protected_high"),
+                            )
+
+                        with protected_col2:
+                            display_level(
+                                "Validated protected low",
+                                result.get("protected_low"),
+                            )
+
+                        # --------------------------
+                        # PULLBACK ANALYSIS
+                        # --------------------------
+
+                        st.divider()
 
                         st.write("**SMC-002 Pullback Analysis**")
 
@@ -806,7 +906,10 @@ elif page == "Strategy Engine":
                             {},
                         )
 
-                        if pullback.get("available"):
+                        if (
+                            isinstance(pullback, dict)
+                            and pullback.get("available")
+                        ):
 
                             pullback_col1, pullback_col2 = (
                                 st.columns(2)
@@ -828,41 +931,108 @@ elif page == "Strategy Engine":
 
                             st.write(
                                 "Impulse start:",
-                                pullback["impulse_start"],
+                                pullback.get("impulse_start"),
                             )
 
                             st.write(
                                 "Impulse end:",
-                                pullback["impulse_end"],
+                                pullback.get("impulse_end"),
                             )
 
                             st.write(
                                 "Pullback price:",
-                                pullback["pullback_price"],
+                                pullback.get("pullback_price"),
                             )
 
                         else:
 
-                            st.warning(
-                                pullback.get(
-                                    "reason",
-                                    "Pullback not available.",
-                                )
+                            reason = (
+                                pullback.get("reason")
+                                if isinstance(pullback, dict)
+                                else None
                             )
+
+                            st.warning(
+                                reason or "Pullback not available."
+                            )
+
+                        # --------------------------
+                        # CHOCH TRACKING
+                        # --------------------------
 
                         st.divider()
 
-                        # CHoCH limitation
+                        st.write("**Automatic CHoCH Tracking**")
 
-                        st.info(
-                            "CHoCH tracking is not evaluated automatically "
-                            "because previous market direction and a "
-                            "validated protected swing are not yet supplied."
+                        event = result.get(
+                            "structure_event",
+                            "NONE",
                         )
 
+                        event_reason = result.get(
+                            "structure_event_reason",
+                            "",
+                        )
+
+                        if event == "CHoCH":
+
+                            st.warning(
+                                "The engine reports a CHoCH event. "
+                                "Review the historical direction and protected level."
+                            )
+
+                        elif validated:
+
+                            st.info(
+                                "A protected structure is marked validated. "
+                                "The latest structure event is: "
+                                + str(event)
+                            )
+
+                        else:
+
+                            st.info(
+                                "CHoCH cannot be reliably confirmed without "
+                                "a validated protected swing and established direction."
+                            )
+
+                        st.caption(event_reason)
+
+                        # --------------------------
+                        # BIAS / EVENT CONFLICT
+                        # --------------------------
+
+                        event_direction = None
+
+                        if isinstance(event_reason, str):
+
+                            if event_reason.startswith("Bearish BOS"):
+                                event_direction = "BEARISH"
+
+                            elif event_reason.startswith("Bullish BOS"):
+                                event_direction = "BULLISH"
+
+                        market_bias = result.get(
+                            "market_bias"
+                        )
+
+                        if (
+                            event_direction is not None
+                            and market_bias in ("BULLISH", "BEARISH")
+                            and event_direction != market_bias
+                        ):
+
+                            st.warning(
+                                "Structure conflict: the latest BOS direction "
+                                "does not match the current swing-based market bias. "
+                                "Treat this as a condition requiring further analysis, "
+                                "not as a reversal confirmation."
+                            )
+
                 st.caption(
-                    "Swing-based pullbacks and protected levels are candidates. "
-                    "They are not yet fully validated SMC structure."
+                    "Historical BOS and protected levels are engine-derived "
+                    "candidates. They require further validation before "
+                    "being treated as authoritative SMC structure."
                 )
 
             else:
@@ -926,49 +1096,18 @@ elif page == "Strategy Engine":
 
             st.subheader("5. Engine Status")
 
-            st.write(
-                "Market bias: Integrated"
-            )
-
-            st.write(
-                "MTF alignment: Integrated"
-            )
-
-            st.write(
-                "Confirmed swing detection: Integrated"
-            )
-
-            st.write(
-                "Candidate BOS detection: Integrated"
-            )
-
-            st.write(
-                "Candidate pullback analysis: Integrated"
-            )
-
-            st.write(
-                "Validated protected swing tracking: Pending"
-            )
-
-            st.write(
-                "Automatic CHoCH tracking: Pending"
-            )
-
-            st.write(
-                "Liquidity confirmation: Not yet integrated"
-            )
-
-            st.write(
-                "Order Block confirmation: Not yet integrated"
-            )
-
-            st.write(
-                "FVG confirmation: Not yet integrated"
-            )
-
-            st.write(
-                "Risk validation: Not yet integrated"
-            )
+            st.write("Market bias: Integrated")
+            st.write("MTF alignment: Integrated")
+            st.write("Confirmed swing detection: Integrated")
+            st.write("Historical structure tracking: Preliminary")
+            st.write("Candidate BOS detection: Integrated")
+            st.write("Candidate pullback analysis: Integrated")
+            st.write("Protected swing validation: Preliminary")
+            st.write("Automatic CHoCH evaluation: Preliminary")
+            st.write("Liquidity confirmation: Not yet integrated")
+            st.write("Order Block confirmation: Not yet integrated")
+            st.write("FVG confirmation: Not yet integrated")
+            st.write("Risk validation: Not yet integrated")
 
             st.success(
                 "LIVE ORDERS DISABLED"
@@ -1063,7 +1202,7 @@ elif page == "System Status":
     st.title("⚙️ BIGMAN System Status")
 
     st.write("Application: BIGMAN")
-    st.write("Version: 0.6")
+    st.write("Version: 0.7")
     st.write("Trading mode:", mode)
 
     st.divider()
@@ -1085,12 +1224,12 @@ elif page == "System Status":
     st.write("Swing detection engine: Integrated")
     st.write("Market bias engine: Integrated")
     st.write("Multi-timeframe engine: Integrated")
-    st.write("Market structure engine: Integrated")
-    st.write("Liquidity engine: Available")
-    st.write("Order Block engine: Available")
-    st.write("FVG engine: Available")
-    st.write("Confluence engine: Available")
-    st.write("Risk management engine: Available")
+    st.write("Market structure engine: Preliminary v0.3")
+    st.write("Liquidity engine: Not yet integrated")
+    st.write("Order Block engine: Not yet integrated")
+    st.write("FVG engine: Not yet integrated")
+    st.write("Confluence engine: Not yet integrated")
+    st.write("Risk management engine: Not yet integrated")
 
     st.divider()
 
