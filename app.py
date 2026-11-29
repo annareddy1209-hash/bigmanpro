@@ -71,10 +71,6 @@ div[data-testid="stMetric"] {
 # ==========================================
 
 def get_level_price(level):
-    """
-    Safely extracts a price from a structure level.
-    Supports either a dictionary or numeric value.
-    """
 
     if level is None:
         return None
@@ -159,25 +155,10 @@ if page == "Dashboard":
 
     col1, col2, col3, col4 = st.columns(4)
 
-    col1.metric(
-        "Catalogued Strategies",
-        counts["catalogued"],
-    )
-
-    col2.metric(
-        "Missing Strategies",
-        counts["missing"],
-    )
-
-    col3.metric(
-        "Active Signals",
-        "0",
-    )
-
-    col4.metric(
-        "Trading Mode",
-        mode,
-    )
+    col1.metric("Catalogued Strategies", counts["catalogued"])
+    col2.metric("Missing Strategies", counts["missing"])
+    col3.metric("Active Signals", "0")
+    col4.metric("Trading Mode", mode)
 
     st.divider()
 
@@ -262,11 +243,8 @@ elif page == "Strategy Repository":
 
     if selected_category == "All":
         filtered = strategies
-
     else:
-        filtered = get_strategies_by_category(
-            selected_category
-        )
+        filtered = get_strategies_by_category(selected_category)
 
     for strategy in filtered:
 
@@ -274,15 +252,8 @@ elif page == "Strategy Repository":
             f"{strategy['id']} — {strategy['name']}"
         ):
 
-            st.write(
-                "Category:",
-                strategy["category"],
-            )
-
-            st.write(
-                "Status:",
-                strategy["status"],
-            )
+            st.write("Category:", strategy["category"])
+            st.write("Status:", strategy["status"])
 
     st.warning(
         "The repository contains strategy definitions. "
@@ -313,25 +284,10 @@ elif page == "Strategy Engine":
 
     st.divider()
 
-    # --------------------------------------
-    # READ SESSION DATA
-    # --------------------------------------
-
-    mtf_data = st.session_state.get(
-        "bigman_mtf_data"
-    )
-
-    preset = st.session_state.get(
-        "bigman_mtf_preset"
-    )
-
-    selection = st.session_state.get(
-        "bigman_market_selection"
-    )
-
-    market_result = st.session_state.get(
-        "bigman_market_result"
-    )
+    mtf_data = st.session_state.get("bigman_mtf_data")
+    preset = st.session_state.get("bigman_mtf_preset")
+    selection = st.session_state.get("bigman_market_selection")
+    market_result = st.session_state.get("bigman_market_result")
 
     # --------------------------------------
     # MARKET DATA DIAGNOSTICS
@@ -344,30 +300,11 @@ elif page == "Strategy Engine":
 
         st.subheader("Session State")
 
-        st.write(
-            "Market result exists:",
-            market_result is not None,
-        )
-
-        st.write(
-            "MTF data exists:",
-            mtf_data is not None,
-        )
-
-        st.write(
-            "Strategy preset:",
-            preset,
-        )
-
-        st.write(
-            "Market selection:",
-            selection,
-        )
-
-        st.write(
-            "MTF data type:",
-            type(mtf_data).__name__,
-        )
+        st.write("Market result exists:", market_result is not None)
+        st.write("MTF data exists:", mtf_data is not None)
+        st.write("Strategy preset:", preset)
+        st.write("Market selection:", selection)
+        st.write("MTF data type:", type(mtf_data).__name__)
 
         st.divider()
 
@@ -375,41 +312,28 @@ elif page == "Strategy Engine":
 
         if isinstance(mtf_data, dict):
 
-            st.write(
-                "Available timeframes:",
-                list(mtf_data.keys()),
-            )
+            st.write("Available timeframes:", list(mtf_data.keys()))
 
             for timeframe, dataframe in mtf_data.items():
 
                 if dataframe is None:
-
-                    st.error(
-                        f"{timeframe}: Data is None"
-                    )
+                    st.error(f"{timeframe}: Data is None")
 
                 elif not hasattr(dataframe, "empty"):
-
                     st.error(
                         f"{timeframe}: Invalid data type "
                         f"({type(dataframe).__name__})"
                     )
 
                 elif dataframe.empty:
-
-                    st.error(
-                        f"{timeframe}: No candles available"
-                    )
+                    st.error(f"{timeframe}: No candles available")
 
                 else:
-
                     st.success(
-                        f"{timeframe}: "
-                        f"{len(dataframe)} candles loaded"
+                        f"{timeframe}: {len(dataframe)} candles loaded"
                     )
 
         else:
-
             st.error(
                 "MTF data is missing or is not a dictionary."
             )
@@ -417,16 +341,12 @@ elif page == "Strategy Engine":
         if isinstance(selection, (tuple, list)):
 
             if len(selection) >= 3:
-
                 st.write("Selected symbol:", selection[0])
                 st.write("Chart interval:", selection[1])
                 st.write("Selected mode:", selection[2])
 
         else:
-
-            st.error(
-                "Market selection information is missing."
-            )
+            st.error("Market selection information is missing.")
 
     # --------------------------------------
     # VALIDATE DATA
@@ -457,7 +377,6 @@ elif page == "Strategy Engine":
                 or not hasattr(dataframe, "empty")
                 or dataframe.empty
             ):
-
                 data_valid = False
                 break
 
@@ -467,9 +386,7 @@ elif page == "Strategy Engine":
 
     if not data_valid:
 
-        st.warning(
-            "Market data is not ready for analysis."
-        )
+        st.warning("Market data is not ready for analysis.")
 
         st.write(
             "Open Market Analysis, select your asset and strategy mode, "
@@ -485,15 +402,8 @@ elif page == "Strategy Engine":
 
         symbol = selection[0]
 
-        st.success(
-            f"Market data ready: {symbol}"
-        )
-
-        st.write(
-            "Strategy Mode:",
-            preset,
-        )
-
+        st.success(f"Market data ready: {symbol}")
+        st.write("Strategy Mode:", preset)
         st.divider()
 
         # ----------------------------------
@@ -556,28 +466,22 @@ elif page == "Strategy Engine":
                 except Exception as error:
 
                     st.session_state.pop(
-                        "bigman_strategy_analysis",
-                        None,
+                        "bigman_strategy_analysis", None
                     )
 
                     st.session_state.pop(
-                        "bigman_structure_analysis",
-                        None,
+                        "bigman_structure_analysis", None
                     )
 
                     st.session_state.pop(
-                        "bigman_strategy_analysis_selection",
-                        None,
+                        "bigman_strategy_analysis_selection", None
                     )
 
                     st.session_state.pop(
-                        "bigman_structure_analysis_selection",
-                        None,
+                        "bigman_structure_analysis_selection", None
                     )
 
-                    st.error(
-                        f"Strategy analysis error: {error}"
-                    )
+                    st.error(f"Strategy analysis error: {error}")
 
         # ----------------------------------
         # READ SAVED ANALYSIS
@@ -617,7 +521,6 @@ elif page == "Strategy Engine":
             st.subheader("1. Timeframe Market Bias")
 
             roles = ["HTF", "MTF", "LTF"]
-
             columns = st.columns(3)
 
             for column, role in zip(columns, roles):
@@ -636,10 +539,7 @@ elif page == "Strategy Engine":
                     st.caption(
                         "Status: "
                         + str(
-                            timeframe_result.get(
-                                "status",
-                                "UNKNOWN",
-                            )
+                            timeframe_result.get("status", "UNKNOWN")
                         )
                     )
 
@@ -662,19 +562,10 @@ elif page == "Strategy Engine":
 
             col1, col2 = st.columns(2)
 
-            col1.metric(
-                "Alignment",
-                alignment["status"],
-            )
+            col1.metric("Alignment", alignment["status"])
+            col2.metric("Market Direction", alignment["direction"])
 
-            col2.metric(
-                "Market Direction",
-                alignment["direction"],
-            )
-
-            st.info(
-                alignment["reason"]
-            )
+            st.info(alignment["reason"])
 
             st.divider()
 
@@ -682,9 +573,7 @@ elif page == "Strategy Engine":
             # SECTION 3 — SMC-002 STRUCTURE
             # ==================================
 
-            st.subheader(
-                "3. SMC-002 Market Structure Analysis"
-            )
+            st.subheader("3. SMC-002 Market Structure Analysis")
 
             if (
                 structure_analysis is not None
@@ -708,26 +597,17 @@ elif page == "Strategy Engine":
 
                         col1.metric(
                             "Market Bias",
-                            result.get(
-                                "market_bias",
-                                "UNKNOWN",
-                            ),
+                            result.get("market_bias", "UNKNOWN"),
                         )
 
                         col2.metric(
                             "Structure Event",
-                            result.get(
-                                "structure_event",
-                                "UNKNOWN",
-                            ),
+                            result.get("structure_event", "UNKNOWN"),
                         )
 
                         col3.metric(
                             "Confirmed Swings",
-                            result.get(
-                                "swing_count",
-                                0,
-                            ),
+                            result.get("swing_count", 0),
                         )
 
                         st.caption(
@@ -755,38 +635,37 @@ elif page == "Strategy Engine":
                         # --------------------------
 
                         st.divider()
-
                         st.write("**Historical Structure Tracking**")
 
-                        direction_col1, direction_col2 = (
-                            st.columns(2)
+                        direction_col1, direction_col2 = st.columns(2)
+
+                        # FIX: use markdown with one formatted argument
+                        direction_col1.markdown(
+                            "**Previous direction:** "
+                            + str(
+                                result.get(
+                                    "previous_direction",
+                                    "Not established",
+                                )
+                            )
                         )
 
-                        direction_col1.write(
-                            "Previous direction:",
-                            result.get(
-                                "previous_direction",
-                                "Not established",
-                            ),
+                        # FIX: use markdown with one formatted argument
+                        direction_col2.markdown(
+                            "**Direction source:** "
+                            + str(
+                                result.get(
+                                    "direction_source",
+                                    "Not available",
+                                )
+                            )
                         )
 
-                        direction_col2.write(
-                            "Direction source:",
-                            result.get(
-                                "direction_source",
-                                "Not available",
-                            ),
-                        )
-
-                        historical = result.get(
-                            "historical_structure"
-                        )
+                        historical = result.get("historical_structure")
 
                         if historical is not None:
 
-                            st.write(
-                                "Historical structure result:"
-                            )
+                            st.write("Historical structure result:")
 
                             if isinstance(historical, dict):
                                 st.json(historical)
@@ -805,51 +684,33 @@ elif page == "Strategy Engine":
                         # --------------------------
 
                         st.divider()
-
                         st.write("**Latest Confirmed Swing Levels**")
 
-                        high = result.get(
-                            "latest_swing_high"
-                        )
-
-                        low = result.get(
-                            "latest_swing_low"
-                        )
+                        high = result.get("latest_swing_high")
+                        low = result.get("latest_swing_low")
 
                         level_col1, level_col2 = st.columns(2)
 
                         with level_col1:
-                            display_level(
-                                "Latest swing high",
-                                high,
-                            )
+                            display_level("Latest swing high", high)
 
                         with level_col2:
-                            display_level(
-                                "Latest swing low",
-                                low,
-                            )
+                            display_level("Latest swing low", low)
 
                         st.write("**Candidate Protected Levels**")
 
-                        candidate_col1, candidate_col2 = (
-                            st.columns(2)
-                        )
+                        candidate_col1, candidate_col2 = st.columns(2)
 
                         with candidate_col1:
                             display_level(
                                 "Candidate protected high",
-                                result.get(
-                                    "candidate_protected_high"
-                                ),
+                                result.get("candidate_protected_high"),
                             )
 
                         with candidate_col2:
                             display_level(
                                 "Candidate protected low",
-                                result.get(
-                                    "candidate_protected_low"
-                                ),
+                                result.get("candidate_protected_low"),
                             )
 
                         # --------------------------
@@ -857,7 +718,6 @@ elif page == "Strategy Engine":
                         # --------------------------
 
                         st.divider()
-
                         st.write("**Protected Structure Validation**")
 
                         validated = result.get(
@@ -866,20 +726,15 @@ elif page == "Strategy Engine":
                         )
 
                         if validated:
-
                             st.success(
                                 "Protected structure marked as validated by the engine."
                             )
-
                         else:
-
                             st.warning(
                                 "Protected structure is not validated."
                             )
 
-                        protected_col1, protected_col2 = (
-                            st.columns(2)
-                        )
+                        protected_col1, protected_col2 = st.columns(2)
 
                         with protected_col1:
                             display_level(
@@ -898,22 +753,16 @@ elif page == "Strategy Engine":
                         # --------------------------
 
                         st.divider()
-
                         st.write("**SMC-002 Pullback Analysis**")
 
-                        pullback = result.get(
-                            "pullback",
-                            {},
-                        )
+                        pullback = result.get("pullback", {})
 
                         if (
                             isinstance(pullback, dict)
                             and pullback.get("available")
                         ):
 
-                            pullback_col1, pullback_col2 = (
-                                st.columns(2)
-                            )
+                            pullback_col1, pullback_col2 = st.columns(2)
 
                             pullback_col1.metric(
                                 "Retracement",
@@ -961,13 +810,9 @@ elif page == "Strategy Engine":
                         # --------------------------
 
                         st.divider()
-
                         st.write("**Automatic CHoCH Tracking**")
 
-                        event = result.get(
-                            "structure_event",
-                            "NONE",
-                        )
+                        event = result.get("structure_event", "NONE")
 
                         event_reason = result.get(
                             "structure_event_reason",
@@ -1012,9 +857,7 @@ elif page == "Strategy Engine":
                             elif event_reason.startswith("Bullish BOS"):
                                 event_direction = "BULLISH"
 
-                        market_bias = result.get(
-                            "market_bias"
-                        )
+                        market_bias = result.get("market_bias")
 
                         if (
                             event_direction is not None
@@ -1052,13 +895,9 @@ elif page == "Strategy Engine":
 
             if alignment["buy_allowed_by_alignment"]:
 
-                st.success(
-                    "BULLISH ALIGNMENT DETECTED"
-                )
+                st.success("BULLISH ALIGNMENT DETECTED")
 
-                st.write(
-                    "BUY direction may be investigated."
-                )
+                st.write("BUY direction may be investigated.")
 
                 st.warning(
                     "This is not a BUY signal. Entry, stop-loss, "
@@ -1068,13 +907,9 @@ elif page == "Strategy Engine":
 
             elif alignment["sell_allowed_by_alignment"]:
 
-                st.error(
-                    "BEARISH ALIGNMENT DETECTED"
-                )
+                st.error("BEARISH ALIGNMENT DETECTED")
 
-                st.write(
-                    "SELL direction may be investigated."
-                )
+                st.write("SELL direction may be investigated.")
 
                 st.warning(
                     "This is not a SELL signal. Entry, stop-loss, "
@@ -1109,9 +944,7 @@ elif page == "Strategy Engine":
             st.write("FVG confirmation: Not yet integrated")
             st.write("Risk validation: Not yet integrated")
 
-            st.success(
-                "LIVE ORDERS DISABLED"
-            )
+            st.success("LIVE ORDERS DISABLED")
 
             st.caption(
                 "BIGMAN performs preliminary market-bias, "
@@ -1155,9 +988,7 @@ elif page == "Backtesting":
 
     st.title("🧪 BIGMAN Backtesting")
 
-    st.info(
-        "Historical strategy testing engine is pending."
-    )
+    st.info("Historical strategy testing engine is pending.")
 
 
 # ==========================================
@@ -1207,15 +1038,8 @@ elif page == "System Status":
 
     st.divider()
 
-    st.write(
-        "Catalogued strategies:",
-        counts["catalogued"],
-    )
-
-    st.write(
-        "Missing strategies:",
-        counts["missing"],
-    )
+    st.write("Catalogued strategies:", counts["catalogued"])
+    st.write("Missing strategies:", counts["missing"])
 
     st.divider()
 
@@ -1238,6 +1062,4 @@ elif page == "System Status":
     st.write("Fully validated trade signals: Not enabled")
     st.write("Live orders: Disabled")
 
-    st.success(
-        "BIGMAN ANALYSIS MODE ACTIVE"
-    )
+    st.success("BIGMAN ANALYSIS MODE ACTIVE")
