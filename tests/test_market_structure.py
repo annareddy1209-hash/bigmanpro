@@ -9,6 +9,7 @@ from engines.market_structure import (
     confirm_bos,
     confirm_choch,
     evaluate_structure_event,
+    analyze_market_structure,
 )
 
 
@@ -163,6 +164,61 @@ class TestMarketStructure(unittest.TestCase):
             protected_swing=95,
         )
         self.assertEqual(result, "NONE")
+
+    # AUTOMATIC MARKET STRUCTURE ANALYSIS
+
+    def test_automatic_analysis_returns_valid_result(self):
+        result = analyze_market_structure(self.data)
+
+        self.assertTrue(result["valid"])
+        self.assertIn(
+            result["market_bias"],
+            ("BULLISH", "BEARISH", "NEUTRAL"),
+        )
+        self.assertEqual(
+            result["latest_close"], 12.0
+        )
+        self.assertIn(
+            result["structure_event"],
+            ("BOS", "CHoCH", "NONE"),
+        )
+
+    def test_automatic_analysis_does_not_generate_trade(self):
+        result = analyze_market_structure(self.data)
+
+        self.assertEqual(
+            result["trade_signal"],
+            "NOT_GENERATED",
+        )
+        self.assertFalse(
+            result["live_orders_enabled"]
+        )
+
+    def test_automatic_analysis_accepts_previous_direction(self):
+        result = analyze_market_structure(
+            self.data,
+            previous_direction="bullish",
+        )
+
+        self.assertEqual(
+            result["previous_direction"],
+            "bullish",
+        )
+
+    def test_automatic_analysis_rejects_invalid_direction(self):
+        with self.assertRaises(ValueError):
+            analyze_market_structure(
+                self.data,
+                previous_direction="sideways",
+            )
+
+    def test_automatic_analysis_rejects_invalid_data(self):
+        invalid_data = self.data.drop(
+            columns=["close"]
+        )
+
+        with self.assertRaises(ValueError):
+            analyze_market_structure(invalid_data)
 
 
 if __name__ == "__main__":
