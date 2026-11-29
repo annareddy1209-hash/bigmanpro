@@ -90,6 +90,7 @@ page = st.sidebar.radio(
         "Trade Journal",
         "System Status",
     ],
+    key="bigman_navigation",
 )
 
 st.sidebar.divider()
@@ -100,7 +101,7 @@ mode = st.sidebar.selectbox(
 )
 
 st.sidebar.success("LIVE ORDERS DISABLED")
-st.sidebar.caption("BIGMAN | Development Build 0.4")
+st.sidebar.caption("BIGMAN | Development Build 0.5")
 
 
 # ==========================================
@@ -277,6 +278,10 @@ elif page == "Strategy Engine":
 
     st.divider()
 
+    # --------------------------------------
+    # READ SESSION DATA
+    # --------------------------------------
+
     mtf_data = st.session_state.get(
         "bigman_mtf_data"
     )
@@ -289,27 +294,181 @@ elif page == "Strategy Engine":
         "bigman_market_selection"
     )
 
-    if not mtf_data or not preset or not selection:
+    market_result = st.session_state.get(
+        "bigman_market_result"
+    )
 
-        st.warning(
-            "Market data is not loaded."
+    # --------------------------------------
+    # MARKET DATA DIAGNOSTICS
+    # --------------------------------------
+
+    with st.expander(
+        "🔧 Market Data Diagnostics",
+        expanded=True,
+    ):
+
+        st.subheader("Session State")
+
+        st.write(
+            "Market result exists:",
+            market_result is not None,
         )
 
         st.write(
-            "Open Market Analysis, select an asset and strategy mode, "
+            "MTF data exists:",
+            mtf_data is not None,
+        )
+
+        st.write(
+            "Strategy preset:",
+            preset,
+        )
+
+        st.write(
+            "Market selection:",
+            selection,
+        )
+
+        st.write(
+            "MTF data type:",
+            type(mtf_data).__name__,
+        )
+
+        st.divider()
+
+        st.subheader("Required Data Checks")
+
+        if isinstance(mtf_data, dict):
+
+            st.write(
+                "Available timeframes:",
+                list(mtf_data.keys()),
+            )
+
+            for timeframe, dataframe in mtf_data.items():
+
+                if dataframe is None:
+
+                    st.error(
+                        f"{timeframe}: Data is None"
+                    )
+
+                elif not hasattr(dataframe, "empty"):
+
+                    st.error(
+                        f"{timeframe}: Invalid data type "
+                        f"({type(dataframe).__name__})"
+                    )
+
+                elif dataframe.empty:
+
+                    st.error(
+                        f"{timeframe}: No candles available"
+                    )
+
+                else:
+
+                    st.success(
+                        f"{timeframe}: "
+                        f"{len(dataframe)} candles loaded"
+                    )
+
+        else:
+
+            st.error(
+                "MTF data is missing or is not a dictionary."
+            )
+
+        if isinstance(selection, (tuple, list)):
+
+            if len(selection) >= 3:
+
+                st.write("Selected symbol:", selection[0])
+                st.write("Chart interval:", selection[1])
+                st.write("Selected mode:", selection[2])
+
+        else:
+
+            st.error(
+                "Market selection information is missing."
+            )
+
+    # --------------------------------------
+    # VALIDATE DATA
+    # --------------------------------------
+
+    data_valid = (
+        isinstance(mtf_data, dict)
+        and bool(mtf_data)
+        and preset in ("INTRADAY", "SWING", "SCALPING")
+        and isinstance(selection, (tuple, list))
+        and len(selection) == 3
+    )
+
+    if data_valid:
+
+        required_timeframes = (
+            ("1h", "15min", "5min")
+            if preset == "SCALPING"
+            else ("4h", "1h", "15min")
+        )
+
+        for timeframe in required_timeframes:
+
+            dataframe = mtf_data.get(timeframe)
+
+            if (
+                dataframe is None
+                or not hasattr(dataframe, "empty")
+                or dataframe.empty
+            ):
+
+                data_valid = False
+                break
+
+    # --------------------------------------
+    # DISPLAY DATA STATUS
+    # --------------------------------------
+
+    if not data_valid:
+
+        st.warning(
+            "Market data is not ready for analysis."
+        )
+
+        st.write(
+            "Open Market Analysis, select your asset and strategy mode, "
             "then press Fetch Market Data."
+        )
+
+        st.info(
+            "Use Market Data Diagnostics above to identify "
+            "which value is missing."
         )
 
     else:
 
-        st.write("Market:", selection[0])
-        st.write("Strategy Mode:", preset)
+        symbol = selection[0]
+
+        st.success(
+            f"Market data ready: {symbol}"
+        )
+
+        st.write(
+            "Strategy Mode:",
+            preset,
+        )
 
         st.divider()
+
+        # ----------------------------------
+        # RUN STRATEGY ANALYSIS
+        # ----------------------------------
 
         if st.button(
             "🔍 Run Strategy Analysis",
             type="primary",
+            use_container_width=True,
         ):
 
             with st.spinner(
@@ -327,17 +486,46 @@ elif page == "Strategy Engine":
                         "bigman_strategy_analysis"
                     ] = analysis
 
+                    st.session_state[
+                        "bigman_strategy_analysis_selection"
+                    ] = tuple(selection)
+
+                    st.success(
+                        "Multi-timeframe analysis completed."
+                    )
+
                 except Exception as error:
+
+                    st.session_state.pop(
+                        "bigman_strategy_analysis",
+                        None,
+                    )
+
+                    st.session_state.pop(
+                        "bigman_strategy_analysis_selection",
+                        None,
+                    )
 
                     st.error(
                         f"Strategy analysis error: {error}"
                     )
 
+        # ----------------------------------
+        # DISPLAY ANALYSIS
+        # ----------------------------------
+
         analysis = st.session_state.get(
             "bigman_strategy_analysis"
         )
 
-        if analysis is not None:
+        analysis_selection = st.session_state.get(
+            "bigman_strategy_analysis_selection"
+        )
+
+        if (
+            analysis is not None
+            and analysis_selection == tuple(selection)
+        ):
 
             st.divider()
 
@@ -414,9 +602,9 @@ elif page == "Strategy Engine":
                 )
 
                 st.warning(
-                    "This is not a BUY signal. "
-                    "Entry, stop-loss, liquidity and confirmation "
-                    "conditions have not yet been validated."
+                    "This is not a BUY signal. Entry, stop-loss, "
+                    "liquidity and confirmation conditions "
+                    "have not yet been validated."
                 )
 
             elif alignment["sell_allowed_by_alignment"]:
@@ -430,9 +618,9 @@ elif page == "Strategy Engine":
                 )
 
                 st.warning(
-                    "This is not a SELL signal. "
-                    "Entry, stop-loss, liquidity and confirmation "
-                    "conditions have not yet been validated."
+                    "This is not a SELL signal. Entry, stop-loss, "
+                    "liquidity and confirmation conditions "
+                    "have not yet been validated."
                 )
 
             else:
@@ -461,6 +649,13 @@ elif page == "Strategy Engine":
                 "BIGMAN currently performs preliminary market-bias "
                 "and timeframe-alignment analysis. It does not "
                 "generate executable trading signals."
+            )
+
+        elif analysis is not None:
+
+            st.info(
+                "A previous analysis belongs to another market "
+                "selection. Run Strategy Analysis again."
             )
 
 
@@ -539,7 +734,7 @@ elif page == "System Status":
     st.title("⚙️ BIGMAN System Status")
 
     st.write("Application: BIGMAN")
-    st.write("Version: 0.4")
+    st.write("Version: 0.5")
     st.write("Trading mode:", mode)
 
     st.divider()
