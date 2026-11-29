@@ -220,6 +220,46 @@ class TestMarketStructure(unittest.TestCase):
         with self.assertRaises(ValueError):
             analyze_market_structure(invalid_data)
 
+    # V0.3 HISTORICAL STRUCTURE TRACKING
+
+    def test_v03_returns_historical_structure(self):
+        result = analyze_market_structure(self.data)
+
+        self.assertIn("historical_structure", result)
+        self.assertIsNotNone(
+            result["historical_structure"]
+        )
+
+    def test_v03_returns_protected_swing_validation(self):
+        result = analyze_market_structure(self.data)
+
+        self.assertIn("protected_high", result)
+        self.assertIn("protected_low", result)
+        self.assertIn(
+            "protected_structure_validated",
+            result,
+        )
+
+        self.assertIsInstance(
+            result["protected_structure_validated"],
+            bool,
+        )
+
+    def test_v03_returns_structure_direction_source_and_reason(self):
+        result = analyze_market_structure(self.data)
+
+        self.assertIn("direction_source", result)
+        self.assertIn("structure_event_reason", result)
+
+        self.assertIsInstance(
+            result["direction_source"],
+            str,
+        )
+        self.assertIsInstance(
+            result["structure_event_reason"],
+            str,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
