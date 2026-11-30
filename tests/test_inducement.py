@@ -8,18 +8,20 @@ from engines.inducement import (
 )
 
 
+def valid_candles():
+    return pd.DataFrame({
+        "open": [105, 103, 102],
+        "high": [108, 106, 105],
+        "low": [102, 99, 101],
+        "close": [106, 104, 103],
+    })
+
+
 class TestInducementEngine(unittest.TestCase):
 
     def test_bullish_wick_only_break(self):
-        data = pd.DataFrame({
-            "open": [105, 103, 102],
-            "high": [108, 106, 105],
-            "low": [102, 99, 101],
-            "close": [106, 104, 103],
-        })
-
         result = detect_inducement(
-            data,
+            valid_candles(),
             bos_index=0,
             inducement_level=100,
             direction="BULLISH",
@@ -103,38 +105,69 @@ class TestInducementEngine(unittest.TestCase):
         self.assertFalse(result["detected"])
 
     def test_invalid_direction(self):
-        data = pd.DataFrame({
-            "open": [100],
-            "high": [105],
-            "low": [95],
-            "close": [102],
-        })
-
         with self.assertRaises(ValueError):
             detect_inducement(
-                data,
+                valid_candles(),
                 bos_index=0,
                 inducement_level=98,
                 direction="SIDEWAYS",
             )
 
-    def test_invalid_bos_index(self):
-        data = pd.DataFrame({
-            "open": [100],
-            "high": [105],
-            "low": [95],
-            "close": [102],
-        })
-
+    def test_non_string_direction(self):
         with self.assertRaises(ValueError):
             detect_inducement(
-                data,
+                valid_candles(),
+                bos_index=0,
+                inducement_level=98,
+                direction=None,
+            )
+
+    def test_invalid_bos_index(self):
+        with self.assertRaises(ValueError):
+            detect_inducement(
+                valid_candles(),
                 bos_index=5,
                 inducement_level=98,
                 direction="BULLISH",
             )
 
-    def test_invalid_candle_data(self):
+    def test_fractional_bos_index(self):
+        with self.assertRaises(ValueError):
+            detect_inducement(
+                valid_candles(),
+                bos_index=1.5,
+                inducement_level=98,
+                direction="BULLISH",
+            )
+
+    def test_boolean_bos_index(self):
+        with self.assertRaises(ValueError):
+            detect_inducement(
+                valid_candles(),
+                bos_index=True,
+                inducement_level=98,
+                direction="BULLISH",
+            )
+
+    def test_nan_bos_index(self):
+        with self.assertRaises(ValueError):
+            detect_inducement(
+                valid_candles(),
+                bos_index=float("nan"),
+                inducement_level=98,
+                direction="BULLISH",
+            )
+
+    def test_infinite_bos_index(self):
+        with self.assertRaises(ValueError):
+            detect_inducement(
+                valid_candles(),
+                bos_index=float("inf"),
+                inducement_level=98,
+                direction="BULLISH",
+            )
+
+    def test_invalid_candle_structure(self):
         data = pd.DataFrame({
             "open": [100],
             "high": [90],
@@ -144,6 +177,72 @@ class TestInducementEngine(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             validate_data(data)
+
+    def test_nan_ohlc_rejected(self):
+        data = valid_candles()
+        data.loc[1, "close"] = float("nan")
+
+        with self.assertRaises(ValueError):
+            validate_data(data)
+
+    def test_infinite_ohlc_rejected(self):
+        data = valid_candles()
+        data.loc[1, "high"] = float("inf")
+
+        with self.assertRaises(ValueError):
+            validate_data(data)
+
+    def test_negative_infinite_ohlc_rejected(self):
+        data = valid_candles()
+        data.loc[1, "low"] = float("-inf")
+
+        with self.assertRaises(ValueError):
+            validate_data(data)
+
+    def test_nan_inducement_level_rejected(self):
+        with self.assertRaises(ValueError):
+            detect_inducement(
+                valid_candles(),
+                bos_index=0,
+                inducement_level=float("nan"),
+                direction="BULLISH",
+            )
+
+    def test_infinite_inducement_level_rejected(self):
+        with self.assertRaises(ValueError):
+            detect_inducement(
+                valid_candles(),
+                bos_index=0,
+                inducement_level=float("inf"),
+                direction="BULLISH",
+            )
+
+    def test_negative_infinite_inducement_level_rejected(self):
+        with self.assertRaises(ValueError):
+            detect_inducement(
+                valid_candles(),
+                bos_index=0,
+                inducement_level=float("-inf"),
+                direction="BULLISH",
+            )
+
+    def test_boolean_inducement_level_rejected(self):
+        with self.assertRaises(ValueError):
+            detect_inducement(
+                valid_candles(),
+                bos_index=0,
+                inducement_level=True,
+                direction="BULLISH",
+            )
+
+    def test_non_numeric_inducement_level_rejected(self):
+        with self.assertRaises(ValueError):
+            detect_inducement(
+                valid_candles(),
+                bos_index=0,
+                inducement_level="invalid",
+                direction="BULLISH",
+            )
 
 
 if __name__ == "__main__":
