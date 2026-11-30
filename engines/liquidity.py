@@ -1,4 +1,11 @@
 
+# ==========================================
+# BIGMAN — LIQUIDITY ENGINE
+# Strategy References: SMC-001, SMC-008, SMC-011
+# Version: 0.2
+# ==========================================
+
+import math
 import pandas as pd
 
 
@@ -10,8 +17,12 @@ REQUIRED_COLUMNS = [
 ]
 
 
+# ==========================================
+# CANDLE VALIDATION
+# ==========================================
+
 def validate_candles(data):
-    """Validate OHLC candle data."""
+    """Validate finite and structurally valid OHLC candles."""
 
     if not isinstance(data, pd.DataFrame):
         raise TypeError("Data must be a pandas DataFrame.")
@@ -38,8 +49,17 @@ def validate_candles(data):
             errors="coerce",
         )
 
-    if candles[REQUIRED_COLUMNS].isna().any().any():
+    values = candles[REQUIRED_COLUMNS]
+
+    if values.isna().any().any():
         raise ValueError("Invalid OHLC values detected.")
+
+    if not values.map(
+        lambda value: math.isfinite(float(value))
+    ).all().all():
+        raise ValueError(
+            "OHLC values must be finite."
+        )
 
     invalid = (
         (candles["high"] < candles["low"])
@@ -50,10 +70,41 @@ def validate_candles(data):
     )
 
     if invalid.any():
-        raise ValueError("Invalid candle structure detected.")
+        raise ValueError(
+            "Invalid candle structure detected."
+        )
 
     return candles.reset_index(drop=True)
 
+
+# ==========================================
+# LIQUIDITY LEVEL VALIDATION
+# ==========================================
+
+def _validate_liquidity_level(value):
+    if isinstance(value, bool):
+        raise ValueError(
+            "Liquidity level must be numeric."
+        )
+
+    try:
+        level = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(
+            "Liquidity level must be numeric."
+        )
+
+    if not math.isfinite(level):
+        raise ValueError(
+            "Liquidity level must be finite."
+        )
+
+    return level
+
+
+# ==========================================
+# LIQUIDITY SWEEP DETECTION
+# ==========================================
 
 def detect_liquidity_sweep(
     data,
@@ -63,28 +114,28 @@ def detect_liquidity_sweep(
     """
     Detect a liquidity sweep on the latest candle.
 
-    liquidity_side:
-        sell_side = price sweeps below the level
-                    and closes back above it.
+    sell_side:
+        Price sweeps below the level and closes above it.
 
-        buy_side  = price sweeps above the level
-                    and closes back below it.
+    buy_side:
+        Price sweeps above the level and closes below it.
 
-    This function identifies a price event only.
+    This identifies a price event only.
     It does not generate a trading signal.
     """
 
     candles = validate_candles(data)
 
-    try:
-        level = float(liquidity_level)
-    except (TypeError, ValueError):
-        raise ValueError("Liquidity level must be numeric.")
+    level = _validate_liquidity_level(
+        liquidity_level
+    )
 
-    if not pd.notna(level):
-        raise ValueError("Liquidity level must be valid.")
+    if not isinstance(liquidity_side, str):
+        raise ValueError(
+            "liquidity_side must be buy_side or sell_side."
+        )
 
-    side = str(liquidity_side).strip().lower()
+    side = liquidity_side.strip().lower()
 
     if side not in ("buy_side", "sell_side"):
         raise ValueError(
@@ -145,16 +196,34 @@ def detect_liquidity_sweep(
     }
 
 
+# ==========================================
+# HISTORICAL LIQUIDITY SCAN
+# ==========================================
+
 def scan_liquidity_sweeps(
     data,
     liquidity_level,
     liquidity_side,
 ):
-    """
-    Scan all candles for liquidity sweep events.
-    """
+    """Scan all candles for liquidity sweep events."""
 
     candles = validate_candles(data)
+
+    # Validate parameters before scanning.
+    _validate_liquidity_level(liquidity_level)
+
+    if not isinstance(liquidity_side, str):
+        raise ValueError(
+            "liquidity_side must be buy_side or sell_side."
+        )
+
+    if liquidity_side.strip().lower() not in (
+        "buy_side",
+        "sell_side",
+    ):
+        raise ValueError(
+            "liquidity_side must be buy_side or sell_side."
+        )
 
     events = []
 
