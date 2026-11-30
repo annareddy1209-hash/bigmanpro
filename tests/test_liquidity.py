@@ -20,9 +20,7 @@ class TestLiquidityEngine(unittest.TestCase):
         })
 
         result = detect_liquidity_sweep(
-            data,
-            liquidity_level=100,
-            liquidity_side="sell_side",
+            data, 100, "sell_side"
         )
 
         self.assertTrue(result["detected"])
@@ -38,9 +36,7 @@ class TestLiquidityEngine(unittest.TestCase):
         })
 
         result = detect_liquidity_sweep(
-            data,
-            liquidity_level=110,
-            liquidity_side="buy_side",
+            data, 110, "buy_side"
         )
 
         self.assertTrue(result["detected"])
@@ -56,9 +52,7 @@ class TestLiquidityEngine(unittest.TestCase):
         })
 
         result = detect_liquidity_sweep(
-            data,
-            liquidity_level=100,
-            liquidity_side="sell_side",
+            data, 100, "sell_side"
         )
 
         self.assertFalse(result["detected"])
@@ -73,9 +67,7 @@ class TestLiquidityEngine(unittest.TestCase):
         })
 
         result = detect_liquidity_sweep(
-            data,
-            liquidity_level=100,
-            liquidity_side="sell_side",
+            data, 100, "sell_side"
         )
 
         self.assertFalse(result["detected"])
@@ -90,9 +82,7 @@ class TestLiquidityEngine(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             detect_liquidity_sweep(
-                data,
-                100,
-                "invalid_side",
+                data, 100, "invalid_side"
             )
 
     def test_invalid_candles(self):
@@ -115,14 +105,77 @@ class TestLiquidityEngine(unittest.TestCase):
         })
 
         events = scan_liquidity_sweeps(
-            data,
-            liquidity_level=100,
-            liquidity_side="sell_side",
+            data, 100, "sell_side"
         )
 
         self.assertEqual(len(events), 2)
         self.assertEqual(events[0]["candle_index"], 1)
         self.assertEqual(events[1]["candle_index"], 2)
+
+    # ======================================
+    # ADDITIONAL INPUT VALIDATION TESTS
+    # ======================================
+
+    def test_nan_ohlc_is_rejected(self):
+        data = pd.DataFrame({
+            "open": [105],
+            "high": [108],
+            "low": [98],
+            "close": [float("nan")],
+        })
+
+        with self.assertRaises(ValueError):
+            validate_candles(data)
+
+    def test_infinite_ohlc_is_rejected(self):
+        data = pd.DataFrame({
+            "open": [105],
+            "high": [float("inf")],
+            "low": [98],
+            "close": [103],
+        })
+
+        with self.assertRaises(ValueError):
+            validate_candles(data)
+
+    def test_infinite_liquidity_level_is_rejected(self):
+        data = pd.DataFrame({
+            "open": [105],
+            "high": [108],
+            "low": [98],
+            "close": [103],
+        })
+
+        with self.assertRaises(ValueError):
+            detect_liquidity_sweep(
+                data, float("inf"), "sell_side"
+            )
+
+    def test_nan_liquidity_level_is_rejected(self):
+        data = pd.DataFrame({
+            "open": [105],
+            "high": [108],
+            "low": [98],
+            "close": [103],
+        })
+
+        with self.assertRaises(ValueError):
+            detect_liquidity_sweep(
+                data, float("nan"), "sell_side"
+            )
+
+    def test_boolean_liquidity_level_is_rejected(self):
+        data = pd.DataFrame({
+            "open": [105],
+            "high": [108],
+            "low": [98],
+            "close": [103],
+        })
+
+        with self.assertRaises(ValueError):
+            detect_liquidity_sweep(
+                data, True, "sell_side"
+            )
 
 
 if __name__ == "__main__":
