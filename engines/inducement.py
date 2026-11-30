@@ -1,3 +1,11 @@
+
+# ==========================================
+# BIGMAN — INDUCEMENT ENGINE
+# Strategy References: SMC-009, SMC-011
+# Version: 0.2
+# ==========================================
+
+import math
 import pandas as pd
 
 
@@ -9,9 +17,17 @@ REQUIRED_COLUMNS = [
 ]
 
 
+# ==========================================
+# CANDLE VALIDATION
+# ==========================================
+
 def validate_data(data):
+    """Validate finite and structurally valid OHLC candles."""
+
     if not isinstance(data, pd.DataFrame):
-        raise TypeError("Data must be a pandas DataFrame.")
+        raise TypeError(
+            "Data must be a pandas DataFrame."
+        )
 
     missing = [
         column for column in REQUIRED_COLUMNS
@@ -24,7 +40,9 @@ def validate_data(data):
         )
 
     if data.empty:
-        raise ValueError("Candle data is empty.")
+        raise ValueError(
+            "Candle data is empty."
+        )
 
     candles = data.copy()
 
@@ -34,8 +52,19 @@ def validate_data(data):
             errors="coerce",
         )
 
-    if candles[REQUIRED_COLUMNS].isna().any().any():
-        raise ValueError("Invalid OHLC values.")
+    values = candles[REQUIRED_COLUMNS]
+
+    if values.isna().any().any():
+        raise ValueError(
+            "Invalid OHLC values."
+        )
+
+    if not values.map(
+        lambda value: math.isfinite(float(value))
+    ).all().all():
+        raise ValueError(
+            "OHLC values must be finite."
+        )
 
     invalid = (
         (candles["high"] < candles["low"])
@@ -46,10 +75,78 @@ def validate_data(data):
     )
 
     if invalid.any():
-        raise ValueError("Invalid candle structure.")
+        raise ValueError(
+            "Invalid candle structure."
+        )
 
     return candles.reset_index(drop=True)
 
+
+# ==========================================
+# BOS INDEX VALIDATION
+# ==========================================
+
+def _validate_bos_index(value, candle_count):
+    """Reject booleans, fractions and invalid indices."""
+
+    if isinstance(value, bool):
+        raise ValueError(
+            "Invalid BOS index."
+        )
+
+    if not isinstance(value, (int, float)):
+        raise ValueError(
+            "BOS index must be an integer."
+        )
+
+    if not math.isfinite(float(value)):
+        raise ValueError(
+            "BOS index must be finite."
+        )
+
+    if not float(value).is_integer():
+        raise ValueError(
+            "BOS index must be an integer."
+        )
+
+    index = int(value)
+
+    if index < 0 or index >= candle_count:
+        raise ValueError(
+            "BOS index is outside candle data."
+        )
+
+    return index
+
+
+# ==========================================
+# INDUCEMENT LEVEL VALIDATION
+# ==========================================
+
+def _validate_inducement_level(value):
+    if isinstance(value, bool):
+        raise ValueError(
+            "Inducement level must be numeric."
+        )
+
+    try:
+        level = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(
+            "Inducement level must be numeric."
+        )
+
+    if not math.isfinite(level):
+        raise ValueError(
+            "Inducement level must be finite."
+        )
+
+    return level
+
+
+# ==========================================
+# INDUCEMENT DETECTION
+# ==========================================
 
 def detect_inducement(
     data,
@@ -58,56 +155,64 @@ def detect_inducement(
     direction,
 ):
     """
-    Detect the first qualifying IDM break after a confirmed BOS.
+    Detect the first qualifying IDM break after confirmed BOS.
 
-    direction:
-        BULLISH: price breaks below the pullback level.
-        BEARISH: price breaks above the pullback level.
+    BULLISH:
+        Price breaks below the pullback level.
+
+    BEARISH:
+        Price breaks above the pullback level.
 
     A wick or body crossing qualifies.
-    A candle-body close beyond the level is not required.
+    Candle-body close beyond the level is not required.
 
-    BOS confirmation and selection of the correct IDM level
+    BOS confirmation and correct IDM-level selection
     must be performed by the structure-analysis layer.
+
+    This engine does not generate trade signals.
     """
 
     candles = validate_data(data)
 
-    try:
-        bos_index = int(bos_index)
-        level = float(inducement_level)
-    except (TypeError, ValueError, OverflowError):
+    bos_index = _validate_bos_index(
+        bos_index,
+        len(candles),
+    )
+
+    level = _validate_inducement_level(
+        inducement_level
+    )
+
+    if not isinstance(direction, str):
         raise ValueError(
-            "BOS index and inducement level must be numeric."
+            "Direction must be BULLISH or BEARISH."
         )
 
-    if isinstance(bos_index, bool):
-        raise ValueError("Invalid BOS index.")
-
-    if not pd.notna(level):
-        raise ValueError("Invalid inducement level.")
-
-    if bos_index < 0 or bos_index >= len(candles):
-        raise ValueError("BOS index is outside candle data.")
-
-    side = str(direction).strip().upper()
+    side = direction.strip().upper()
 
     if side not in ("BULLISH", "BEARISH"):
         raise ValueError(
             "Direction must be BULLISH or BEARISH."
         )
 
-    # Search only candles occurring after the BOS candle.
-    for index in range(bos_index + 1, len(candles)):
+    # Search only candles after the BOS candle.
+    for index in range(
+        bos_index + 1,
+        len(candles),
+    ):
 
         candle = candles.iloc[index]
 
         if side == "BULLISH":
-            crossed = float(candle["low"]) < level
+            crossed = (
+                float(candle["low"]) < level
+            )
             break_type = "BELOW"
 
         else:
-            crossed = float(candle["high"]) > level
+            crossed = (
+                float(candle["high"]) > level
+            )
             break_type = "ABOVE"
 
         if crossed:
@@ -124,8 +229,8 @@ def detect_inducement(
                     else float(candle["high"])
                 ),
                 "confirmation": (
-                    "First qualifying pullback-level break "
-                    "after BOS detected."
+                    "First qualifying pullback-level "
+                    "break after BOS detected."
                 ),
             }
 
