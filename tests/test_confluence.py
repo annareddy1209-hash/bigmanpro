@@ -96,6 +96,10 @@ class TestConfluenceEngine(unittest.TestCase):
 
         self.assertFalse(result["eligible"])
         self.assertEqual(result["score"], 1)
+        self.assertIn(
+            "mtf_alignment",
+            result["conflicts"],
+        )
 
     def test_invalid_direction(self):
         with self.assertRaises(ValueError):
@@ -115,9 +119,7 @@ class TestConfluenceEngine(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate_confluence(
                 direction="BULLISH",
-                confirmations={
-                    "fvg": "MAYBE"
-                },
+                confirmations={"fvg": "MAYBE"},
             )
 
     def test_invalid_minimum(self):
@@ -143,6 +145,125 @@ class TestConfluenceEngine(unittest.TestCase):
                 confirmations={"fvg": True},
                 minimum_confirmations=2,
             )
+
+    # ======================================
+    # NEW INTEGRATION TESTS
+    # ======================================
+
+    def test_duplicate_event_counted_only_once(self):
+        result = evaluate_confluence(
+            direction="BULLISH",
+            confirmations={
+                "liquidity_sweep": {
+                    "confirmed": True,
+                    "direction": "BULLISH",
+                    "event_id": "event-001",
+                },
+                "market_structure": {
+                    "confirmed": True,
+                    "direction": "BULLISH",
+                    "event_id": "event-001",
+                },
+                "fvg": True,
+            },
+            minimum_confirmations=2,
+        )
+
+        self.assertEqual(result["score"], 2)
+        self.assertIn(
+            "market_structure",
+            result["duplicate_confirmations"],
+        )
+
+    def test_duplicate_events_cannot_create_false_eligibility(self):
+        result = evaluate_confluence(
+            direction="BULLISH",
+            confirmations={
+                "liquidity_sweep": {
+                    "confirmed": True,
+                    "direction": "BULLISH",
+                    "event_id": "event-001",
+                },
+                "market_structure": {
+                    "confirmed": True,
+                    "direction": "BULLISH",
+                    "event_id": "event-001",
+                },
+                "order_block": {
+                    "confirmed": True,
+                    "direction": "BULLISH",
+                    "event_id": "event-001",
+                },
+            },
+            minimum_confirmations=2,
+        )
+
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["score"], 1)
+        self.assertEqual(result["status"], "WAIT")
+
+    def test_structured_confirmation(self):
+        result = evaluate_confluence(
+            direction="BULLISH",
+            confirmations={
+                "market_structure": {
+                    "confirmed": True,
+                    "direction": "BULLISH",
+                },
+                "fvg": True,
+            },
+            minimum_confirmations=2,
+        )
+
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["score"], 2)
+
+    def test_structured_direction_conflict(self):
+        result = evaluate_confluence(
+            direction="BULLISH",
+            confirmations={
+                "market_structure": {
+                    "confirmed": True,
+                    "direction": "BEARISH",
+                },
+                "fvg": True,
+            },
+            minimum_confirmations=1,
+        )
+
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["score"], 1)
+        self.assertIn(
+            "market_structure",
+            result["conflicts"],
+        )
+
+    def test_required_duplicate_confirmation_fails(self):
+        result = evaluate_confluence(
+            direction="BULLISH",
+            confirmations={
+                "liquidity_sweep": {
+                    "confirmed": True,
+                    "direction": "BULLISH",
+                    "event_id": "event-001",
+                },
+                "market_structure": {
+                    "confirmed": True,
+                    "direction": "BULLISH",
+                    "event_id": "event-001",
+                },
+            },
+            required_confirmations=[
+                "market_structure"
+            ],
+            minimum_confirmations=1,
+        )
+
+        self.assertFalse(result["eligible"])
+        self.assertIn(
+            "market_structure",
+            result["required_failed"],
+        )
 
 
 if __name__ == "__main__":
