@@ -2,7 +2,7 @@
 # ==========================================
 # BIGMAN — STRATEGY PIPELINE
 # Integration Layer
-# Version: 0.2
+# Version: 0.3
 # ==========================================
 
 from engines.multi_timeframe import (
@@ -14,8 +14,14 @@ from engines.market_structure import (
     analyze_market_structure,
 )
 
+from engines.liquidity import (
+    detect_liquidity_sweep,
+)
+
 
 VALID_ROLES = ("HTF", "MTF", "LTF")
+VALID_DIRECTIONS = ("bullish", "bearish")
+VALID_LIQUIDITY_SIDES = ("buy_side", "sell_side")
 
 
 # ==========================================
@@ -72,7 +78,7 @@ def _validate_previous_directions(previous_directions):
 
         direction = direction.strip().lower()
 
-        if direction not in ("bullish", "bearish"):
+        if direction not in VALID_DIRECTIONS:
             raise ValueError(
                 "Previous direction must be bullish or bearish."
             )
@@ -97,6 +103,75 @@ def _validate_swing_settings(left_bars, right_bars):
             )
 
 
+def _validate_liquidity_levels(liquidity_levels):
+    """
+    Expected format:
+
+    {
+        "HTF": {
+            "buy_side": 2050.0,
+            "sell_side": 2000.0
+        },
+        "LTF": {
+            "sell_side": 2010.0
+        }
+    }
+
+    Levels must be explicitly supplied.
+    The pipeline does not invent liquidity levels.
+    """
+
+    if liquidity_levels is None:
+        return {}
+
+    if not isinstance(liquidity_levels, dict):
+        raise ValueError(
+            "Liquidity levels must be a dictionary."
+        )
+
+    normalized = {}
+
+    for role, levels in liquidity_levels.items():
+
+        if role not in VALID_ROLES:
+            raise ValueError(
+                "Liquidity level keys must be HTF, MTF or LTF."
+            )
+
+        if not isinstance(levels, dict):
+            raise ValueError(
+                "Each role's liquidity levels must be a dictionary."
+            )
+
+        normalized[role] = {}
+
+        for side, level in levels.items():
+
+            if side not in VALID_LIQUIDITY_SIDES:
+                raise ValueError(
+                    "Liquidity side must be buy_side or sell_side."
+                )
+
+            if (
+                isinstance(level, bool)
+                or not isinstance(level, (int, float))
+            ):
+                raise ValueError(
+                    "Liquidity levels must be numeric."
+                )
+
+            import math
+
+            if not math.isfinite(level):
+                raise ValueError(
+                    "Liquidity levels must be finite."
+                )
+
+            normalized[role][side] = float(level)
+
+    return normalized
+
+
 # ==========================================
 # MARKET DATA NORMALIZATION
 # ==========================================
@@ -108,8 +183,7 @@ def _prepare_market_data(
     """
     Ensure every required timeframe is represented.
 
-    Missing or empty datasets become None so the MTF
-    engine can correctly block alignment.
+    Missing or empty datasets become None.
     """
 
     prepared = dict(market_data_by_timeframe)
@@ -131,6 +205,109 @@ def _prepare_market_data(
 
 
 # ==========================================
+# LIQUIDITY ANALYSIS
+# ==========================================
+
+def _analyze_liquidity(
+    prepared_data,
+    timeframe_analysis,
+    liquidity_levels,
+):
+    """
+    Analyze explicitly supplied liquidity levels.
+
+    A sweep is an analytical event, not a trade signal.
+    """
+
+    results = {}
+
+    for role in VALID_ROLES:
+
+        role_analysis = timeframe_analysis.get(role)
+
+        if not isinstance(role_analysis, dict):
+            results[role] = {
+                "status": "SKIPPED",
+                "reason": "Timeframe analysis unavailable.",
+                "sweeps": {},
+            }
+            continue
+
+        timeframe = role_analysis.get("timeframe")
+
+        if not isinstance(timeframe, str):
+            results[role] = {
+                "status": "SKIPPED",
+                "reason": "Timeframe identifier unavailable.",
+                "sweeps": {},
+            }
+            continue
+
+        market_data = prepared_data.get(timeframe)
+
+        if market_data is None:
+            results[role] = {
+                "status": "SKIPPED",
+                "timeframe": timeframe,
+                "reason": "Market data unavailable.",
+                "sweeps": {},
+            }
+            continue
+
+        if getattr(market_data, "empty", False):
+            results[role] = {
+                "status": "SKIPPED",
+                "timeframe": timeframe,
+                "reason": "Market data is empty.",
+                "sweeps": {},
+            }
+            continue
+
+        role_levels = liquidity_levels.get(role, {})
+
+        if not role_levels:
+            results[role] = {
+                "status": "NOT_CONFIGURED",
+                "timeframe": timeframe,
+                "reason": "No explicit liquidity levels supplied.",
+                "sweeps": {},
+            }
+            continue
+
+        sweep_results = {}
+
+        for side in VALID_LIQUIDITY_SIDES:
+
+            level = role_levels.get(side)
+
+            if level is None:
+                sweep_results[side] = {
+                    "status": "NOT_CONFIGURED",
+                }
+                continue
+
+            sweep = detect_liquidity_sweep(
+                data=market_data,
+                liquidity_level=level,
+                liquidity_side=side,
+            )
+
+            sweep_results[side] = {
+                "status": "ANALYZED",
+                "level": level,
+                "result": sweep,
+            }
+
+        results[role] = {
+            "status": "ANALYZED",
+            "timeframe": timeframe,
+            "sweeps": sweep_results,
+        }
+
+    return results
+
+
+# ==========================================
 # STRATEGY PIPELINE
 # ==========================================
 
@@ -140,18 +317,22 @@ def run_strategy_pipeline(
     previous_directions=None,
     left_bars=2,
     right_bars=2,
+    liquidity_levels=None,
 ):
     """
-    Runs the first BIGMAN integration stage.
+    BIGMAN integration pipeline v0.3.
 
     Stage 1:
-        Multi-timeframe market bias and alignment.
+        Multi-timeframe analysis.
 
     Stage 2:
-        Market structure analysis for HTF, MTF and LTF.
+        Market structure analysis.
+
+    Stage 3:
+        Explicit-level liquidity sweep analysis.
 
     Previous structural directions are supplied separately.
-    They are never inferred automatically from MTF alignment.
+    They are never inferred from MTF alignment.
 
     This function does not generate trade signals
     or place live orders.
@@ -163,6 +344,10 @@ def run_strategy_pipeline(
 
     previous_directions = _validate_previous_directions(
         previous_directions
+    )
+
+    liquidity_levels = _validate_liquidity_levels(
+        liquidity_levels
     )
 
     _validate_swing_settings(
@@ -185,6 +370,11 @@ def run_strategy_pipeline(
         left_bars=left_bars,
         right_bars=right_bars,
     )
+
+    if not isinstance(mtf_result, dict):
+        raise ValueError(
+            "MTF engine returned an invalid result."
+        )
 
     timeframe_analysis = mtf_result.get(
         "timeframe_analysis",
@@ -240,7 +430,6 @@ def run_strategy_pipeline(
             }
             continue
 
-        # Previous direction is independent of MTF bias.
         previous_direction = previous_directions.get(role)
 
         result = analyze_market_structure(
@@ -257,7 +446,17 @@ def run_strategy_pipeline(
         }
 
     # --------------------------------------
-    # STAGE 3 — PIPELINE STATUS
+    # STAGE 3 — LIQUIDITY ANALYSIS
+    # --------------------------------------
+
+    liquidity_results = _analyze_liquidity(
+        prepared_data=prepared_data,
+        timeframe_analysis=timeframe_analysis,
+        liquidity_levels=liquidity_levels,
+    )
+
+    # --------------------------------------
+    # STAGE 4 — PIPELINE STATUS
     # --------------------------------------
 
     mtf_aligned = (
@@ -276,13 +475,15 @@ def run_strategy_pipeline(
     # --------------------------------------
 
     return {
-        "pipeline_version": "0.2",
+        "pipeline_version": "0.3",
 
         "pipeline_status": pipeline_status,
 
         "mtf_analysis": mtf_result,
 
         "market_structure": structure_results,
+
+        "liquidity_analysis": liquidity_results,
 
         "mtf_aligned": mtf_aligned,
 
@@ -299,15 +500,20 @@ def run_strategy_pipeline(
 def get_strategy_pipeline_status():
     return {
         "engine": "BIGMAN Strategy Pipeline",
-        "version": "0.2",
+        "version": "0.3",
         "status": "READY",
 
         "integrated_stages": [
             "Multi-timeframe analysis",
             "Market structure analysis",
+            "Liquidity sweep analysis",
         ],
 
         "previous_direction_source": (
+            "EXPLICIT INPUT ONLY"
+        ),
+
+        "liquidity_level_source": (
             "EXPLICIT INPUT ONLY"
         ),
 
