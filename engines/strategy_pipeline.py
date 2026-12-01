@@ -31,9 +31,7 @@ VALID_LIQUIDITY_SIDES = ("buy_side", "sell_side")
 
 def _validate_market_data(data):
     if not isinstance(data, dict):
-        raise ValueError(
-            "Market data must be a timeframe dictionary."
-        )
+        raise ValueError("Market data must be a timeframe dictionary.")
 
 
 def _validate_preset(preset):
@@ -43,9 +41,7 @@ def _validate_preset(preset):
     preset = preset.strip().upper()
 
     if preset not in TIMEFRAME_PRESETS:
-        raise ValueError(
-            "Preset must be INTRADAY, SWING or SCALPING."
-        )
+        raise ValueError("Preset must be INTRADAY, SWING or SCALPING.")
 
     return preset
 
@@ -124,14 +120,10 @@ def _validate_strategy_context(context):
 
     for role in context:
         if role not in VALID_ROLES:
-            raise ValueError(
-                "Strategy context keys must be HTF, MTF or LTF."
-            )
+            raise ValueError("Strategy context keys must be HTF, MTF or LTF.")
 
         if not isinstance(context[role], dict):
-            raise ValueError(
-                "Each strategy context role must be a dictionary."
-            )
+            raise ValueError("Each strategy context role must be a dictionary.")
 
     return context
 
@@ -146,9 +138,7 @@ def _validate_swing_settings(left_bars, right_bars):
             or not isinstance(value, int)
             or value < 1
         ):
-            raise ValueError(
-                name + " must be a positive integer."
-            )
+            raise ValueError(name + " must be a positive integer.")
 
 
 def _prepare_market_data(data, preset):
@@ -267,9 +257,7 @@ def _run_liquidity(prepared, timeframe_analysis, levels):
             level = role_levels.get(side)
 
             if level is None:
-                sweeps[side] = {
-                    "status": "NOT_CONFIGURED",
-                }
+                sweeps[side] = {"status": "NOT_CONFIGURED"}
                 continue
 
             sweeps[side] = _safe_analysis(
@@ -319,12 +307,10 @@ def _run_fvg(prepared, timeframe_analysis, context):
         if not isinstance(options, dict):
             options = {}
 
-        direction = options.get("direction")
-
         results[role] = _safe_analysis(
             scan_fvgs,
             data=candles,
-            direction=direction,
+            direction=options.get("direction"),
             require_unmitigated=options.get(
                 "require_unmitigated", True
             ),
@@ -371,11 +357,7 @@ def _run_order_blocks(prepared, timeframe_analysis, context):
             }
             continue
 
-        required = (
-            "bos_index",
-            "direction",
-            "bos_confirmed",
-        )
+        required = ("bos_index", "direction", "bos_confirmed")
 
         if any(key not in options for key in required):
             results[role] = {
@@ -570,7 +552,7 @@ def _run_risk(context):
 
 
 # ==========================================
-# CONFLUENCE
+# CONFLUENCE — FIXED
 # ==========================================
 
 def _run_confluence(context):
@@ -586,10 +568,22 @@ def _run_confluence(context):
     direction = options.get("direction")
     confirmations = options.get("confirmations")
 
-    if direction is None or not isinstance(confirmations, list):
+    # FIX:
+    # evaluate_confluence requires a dictionary.
+    # Each key is a named confirmation and each value
+    # is its result (True/False, direction, or structured data).
+    if direction is None or not isinstance(confirmations, dict):
         return {
             "status": "NOT_CONFIGURED",
-            "reason": "Direction and confirmation list required.",
+            "reason": (
+                "Direction and named confirmation dictionary required."
+            ),
+        }
+
+    if not confirmations:
+        return {
+            "status": "NOT_CONFIGURED",
+            "reason": "At least one named confirmation is required.",
         }
 
     kwargs = {
@@ -625,13 +619,12 @@ def run_strategy_pipeline(
     """
     Run BIGMAN's available analysis engines together.
 
-    strategy_context is optional and must contain explicit
-    inputs for engines that require BOS, IDM, dealing-range,
-    risk or confluence information.
+    strategy_context must contain explicit inputs for engines
+    that require BOS, IDM, dealing-range, risk or confluence data.
 
-    This pipeline does not invent missing levels.
-    It does not generate executable trade signals.
-    Live orders are permanently disabled here.
+    Missing levels are never invented.
+    This pipeline does not generate executable trade signals.
+    Live orders remain disabled.
     """
 
     _validate_market_data(market_data_by_timeframe)
@@ -746,7 +739,6 @@ def run_strategy_pipeline(
 
         "mtf_aligned": mtf_aligned,
 
-        # Analysis only: no automatic trade execution.
         "trade_signal": "NOT_GENERATED",
         "live_orders_enabled": False,
     }
