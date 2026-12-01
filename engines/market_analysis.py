@@ -1,23 +1,25 @@
 
+# ==========================================
+# BIGMAN — MARKET ANALYSIS ENGINE
+# Provider: CoinDCX
+# ==========================================
+
 from engines.market_data import fetch_ohlc
 from engines.charts import create_candlestick_chart
 
 
 def analyze_market(
-    api_key: str,
-    symbol: str,
-    interval: str = "15min",
-    outputsize: int = 200,
+    api_key=None,
+    symbol=None,
+    interval="15min",
+    outputsize=200,
 ):
     """
-    Fetch market candles and create a candlestick chart.
+    Fetch CoinDCX candles and prepare the market chart.
 
-    This function performs market analysis preparation only.
-    It does not place trades.
+    Uses the same OHLC dataframe that is passed to the
+    BIGMAN strategy engines. Does not place trades.
     """
-
-    if not api_key:
-        raise ValueError("Twelve Data API key is missing.")
 
     market_data = fetch_ohlc(
         api_key=api_key,
@@ -55,8 +57,20 @@ def analyze_market(
         else 0.0
     )
 
+    provider = market_data.attrs.get(
+        "provider", "CoinDCX"
+    )
+
+    market_pair = market_data.attrs.get(
+        "market_pair", symbol
+    )
+
+    last_candle_time = market_data.iloc[-1]["datetime"]
+
     return {
         "symbol": symbol,
+        "market_pair": market_pair,
+        "provider": provider,
         "interval": interval,
         "data": market_data,
         "chart": chart,
@@ -65,4 +79,6 @@ def analyze_market(
         "change": change,
         "change_percent": change_percent,
         "candles_count": len(market_data),
+        "last_candle_time": last_candle_time,
+        "live_orders_enabled": False,
     }
