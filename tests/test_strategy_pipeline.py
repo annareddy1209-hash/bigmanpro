@@ -1,9 +1,11 @@
+
 # ==========================================
 # BIGMAN — STRATEGY PIPELINE TESTS
-# Version: 0.1
+# Version: 0.2
 # ==========================================
 
 import unittest
+import math
 from unittest.mock import patch
 
 from engines.strategy_pipeline import run_strategy_pipeline
@@ -40,6 +42,21 @@ def make_mtf_result(aligned=True):
     }
 
 
+def make_candles():
+    """Create a simple candle DataFrame for liquidity tests."""
+
+    import pandas as pd
+
+    return pd.DataFrame([
+        {
+            "open": 100.0,
+            "high": 105.0,
+            "low": 98.0,
+            "close": 102.0,
+        }
+    ])
+
+
 class TestStrategyPipeline(unittest.TestCase):
 
     def setUp(self):
@@ -49,12 +66,14 @@ class TestStrategyPipeline(unittest.TestCase):
             "15min": object(),
         }
 
+    @patch("engines.strategy_pipeline.detect_liquidity_sweep")
     @patch("engines.strategy_pipeline.analyze_market_structure")
     @patch("engines.strategy_pipeline.analyze_multi_timeframe")
     def test_aligned_pipeline(
         self,
         mock_mtf,
         mock_structure,
+        mock_liquidity,
     ):
         mock_mtf.return_value = make_mtf_result(True)
 
@@ -72,6 +91,11 @@ class TestStrategyPipeline(unittest.TestCase):
             "ANALYSIS_COMPLETE",
         )
 
+        self.assertEqual(
+            result["pipeline_version"],
+            "0.3",
+        )
+
         self.assertTrue(result["mtf_aligned"])
 
         self.assertEqual(
@@ -86,12 +110,19 @@ class TestStrategyPipeline(unittest.TestCase):
             3,
         )
 
+        self.assertEqual(
+            result["liquidity_analysis"]["HTF"]["status"],
+            "NOT_CONFIGURED",
+        )
+
+    @patch("engines.strategy_pipeline.detect_liquidity_sweep")
     @patch("engines.strategy_pipeline.analyze_market_structure")
     @patch("engines.strategy_pipeline.analyze_multi_timeframe")
     def test_unaligned_pipeline_returns_wait(
         self,
         mock_mtf,
         mock_structure,
+        mock_liquidity,
     ):
         mock_mtf.return_value = make_mtf_result(False)
 
@@ -114,12 +145,14 @@ class TestStrategyPipeline(unittest.TestCase):
             3,
         )
 
+    @patch("engines.strategy_pipeline.detect_liquidity_sweep")
     @patch("engines.strategy_pipeline.analyze_market_structure")
     @patch("engines.strategy_pipeline.analyze_multi_timeframe")
     def test_missing_timeframe_is_skipped(
         self,
         mock_mtf,
         mock_structure,
+        mock_liquidity,
     ):
         market_data = {
             "4h": object(),
@@ -151,6 +184,11 @@ class TestStrategyPipeline(unittest.TestCase):
         self.assertEqual(
             mock_structure.call_count,
             2,
+        )
+
+        self.assertEqual(
+            result["liquidity_analysis"]["MTF"]["status"],
+            "SKIPPED",
         )
 
         self.assertEqual(
@@ -196,6 +234,122 @@ class TestStrategyPipeline(unittest.TestCase):
                 self.market_data,
                 right_bars=True,
             )
+
+    def test_invalid_liquidity_levels_type_is_rejected(self):
+        with self.assertRaises(ValueError):
+            run_strategy_pipeline(
+                self.market_data,
+                liquidity_levels="invalid",
+            )
+
+    def test_invalid_liquidity_role_is_rejected(self):
+        with self.assertRaises(ValueError):
+            run_strategy_pipeline(
+                self.market_data,
+                liquidity_levels={
+                    "INVALID": {
+                        "buy_side": 100.0,
+                    },
+                },
+            )
+
+    def test_invalid_liquidity_side_is_rejected(self):
+        with self.assertRaises(ValueError):
+            run_strategy_pipeline(
+                self.market_data,
+                liquidity_levels={
+                    "HTF": {
+                        "invalid_side": 100.0,
+                    },
+                },
+            )
+
+    def test_boolean_liquidity_level_is_rejected(self):
+        with self.assertRaises(ValueError):
+            run_strategy_pipeline(
+                self.market_data,
+                liquidity_levels={
+                    "HTF": {
+                        "buy_side": True,
+                    },
+                },
+            )
+
+    def test_nan_liquidity_level_is_rejected(self):
+        with self.assertRaises(ValueError):
+            run_strategy_pipeline(
+                self.market_data,
+                liquidity_levels={
+                    "HTF": {
+                        "buy_side": math.nan,
+                    },
+                },
+            )
+
+    def test_infinite_liquidity_level_is_rejected(self):
+        with self.assertRaises(ValueError):
+            run_strategy_pipeline(
+                self.market_data,
+                liquidity_levels={
+                    "HTF": {
+                        "sell_side": math.inf,
+                    },
+                },
+            )
+
+    @patch("engines.strategy_pipeline.detect_liquidity_sweep")
+    @patch("engines.strategy_pipeline.analyze_market_structure")
+    @patch("engines.strategy_pipeline.analyze_multi_timeframe")
+    def test_explicit_liquidity_level_is_analyzed(
+        self,
+        mock_mtf,
+        mock_structure,
+        mock_liquidity,
+    ):
+        market_data = {
+            "4h": make_candles(),
+            "1h": make_candles(),
+            "15min": make_candles(),
+        }
+
+        mock_mtf.return_value = make_mtf_result(True)
+
+        mock_structure.return_value = {
+            "market_bias": "BULLISH",
+        }
+
+        mock_liquidity.return_value = {
+            "detected": True,
+            "direction": "bullish",
+        }
+
+        levels = {
+            "HTF": {
+                "sell_side": 98.0,
+            },
+        }
+
+        result = run_strategy_pipeline(
+            market_data,
+            liquidity_levels=levels,
+        )
+
+        self.assertEqual(
+            result["liquidity_analysis"]["HTF"]["status"],
+            "ANALYZED",
+        )
+
+        self.assertEqual(
+            result["liquidity_analysis"]["HTF"]["sweeps"]["sell_side"]["level"],
+            98.0,
+        )
+
+        self.assertEqual(
+            mock_liquidity.call_count,
+            1,
+        )
+
+        self.assertFalse(result["live_orders_enabled"])
 
     @patch("engines.strategy_pipeline.analyze_multi_timeframe")
     def test_invalid_mtf_analysis_is_rejected(self, mock_mtf):
