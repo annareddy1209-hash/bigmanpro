@@ -23,7 +23,8 @@ class TestMarketAnalysis(unittest.TestCase):
             "volume": [1000, 1200],
         })
 
-        self.sample_data.attrs["provider"] = "CoinDCX"
+        self.sample_data.attrs["provider"] = "CoinDCX Futures"
+        self.sample_data.attrs["market_type"] = "FUTURES"
         self.sample_data.attrs["market_pair"] = "B-BTC_USDT"
 
     @patch("engines.market_analysis.fetch_ohlc")
@@ -32,13 +33,13 @@ class TestMarketAnalysis(unittest.TestCase):
 
         result = analyze_market(
             api_key=None,
-            symbol="BTC/USDT",
+            symbol="B-BTC_USDT",
             interval="15min",
         )
 
-        self.assertEqual(result["symbol"], "BTC/USDT")
+        self.assertEqual(result["symbol"], "B-BTC_USDT")
         self.assertEqual(result["market_pair"], "B-BTC_USDT")
-        self.assertEqual(result["provider"], "CoinDCX")
+        self.assertEqual(result["provider"], "CoinDCX Futures")
         self.assertEqual(result["candles_count"], 2)
         self.assertEqual(result["latest_price"], 107.0)
         self.assertEqual(result["previous_price"], 108.0)
@@ -53,11 +54,11 @@ class TestMarketAnalysis(unittest.TestCase):
         mock_fetch.return_value = self.sample_data
 
         result = analyze_market(
-            symbol="BTC/USDT",
+            symbol="B-XAU_USDT",
             interval="15min",
         )
 
-        self.assertEqual(result["provider"], "CoinDCX")
+        self.assertEqual(result["provider"], "CoinDCX Futures")
         self.assertEqual(result["latest_price"], 107.0)
 
         mock_fetch.assert_called_once()
@@ -68,7 +69,7 @@ class TestMarketAnalysis(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             analyze_market(
-                symbol="BTC/USDT",
+                symbol="B-BTC_USDT",
                 interval="15min",
             )
 
@@ -78,19 +79,19 @@ class TestMarketAnalysis(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             analyze_market(
-                symbol="BTC/USDT",
+                symbol="B-ETH_USDT",
                 interval="15min",
             )
 
     @patch("engines.market_analysis.fetch_ohlc")
     def test_api_error_propagates(self, mock_fetch):
         mock_fetch.side_effect = RuntimeError(
-            "CoinDCX market provider unavailable"
+            "CoinDCX Futures provider unavailable"
         )
 
         with self.assertRaises(RuntimeError):
             analyze_market(
-                symbol="BTC/USDT",
+                symbol="B-BTC_USDT",
                 interval="15min",
             )
 
