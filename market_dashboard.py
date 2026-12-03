@@ -43,15 +43,25 @@ def save_preset():
     )
 
 
+def contains_contract(markets, terms):
+    """Check whether an active futures contract matches any search term."""
+    for label, symbol in markets.items():
+        text = f"{label} {symbol}".upper()
+        if any(term.upper() in text for term in terms):
+            return True
+    return False
+
+
 def render_market_dashboard():
 
-    st.title("📈 BIGMAN Market Analysis")
+    st.title("📈 BIGMAN Futures Market Analysis")
     st.caption(
-        "CoinDCX Spot market data and multi-timeframe preparation"
+        "CoinDCX Futures market data with multi-timeframe analysis. "
+        "Spot markets are not used."
     )
 
     # --------------------------------------
-    # LOAD ACTIVE COINDCX MARKETS
+    # LOAD ACTIVE COINDCX FUTURES MARKETS
     # --------------------------------------
 
     try:
@@ -59,13 +69,17 @@ def render_market_dashboard():
 
         if not markets:
             raise ValueError(
-                "No active CoinDCX Spot markets were found."
+                "No active CoinDCX Futures contracts were found."
             )
 
     except Exception as error:
-        st.error(f"Could not load CoinDCX markets: {error}")
-        if st.button("Retry loading markets"):
+        st.error(
+            f"Could not load CoinDCX Futures contracts: {error}"
+        )
+
+        if st.button("Retry loading Futures contracts"):
             st.rerun()
+
         return
 
     # --------------------------------------
@@ -83,12 +97,58 @@ def render_market_dashboard():
 
         if not timeframe_options:
             raise ValueError(
-                "No supported timeframes were returned."
+                "No supported Futures timeframes were returned."
             )
 
     except Exception as error:
         st.error(f"Timeframe configuration error: {error}")
         return
+
+    # --------------------------------------
+    # CONTRACT AVAILABILITY
+    # --------------------------------------
+
+    has_gold = contains_contract(
+        markets,
+        ("XAU", "GOLD"),
+    )
+
+    has_ethereum = contains_contract(
+        markets,
+        ("ETH", "ETHEREUM"),
+    )
+
+    has_bitcoin = contains_contract(
+        markets,
+        ("BTC", "BITCOIN"),
+    )
+
+    st.subheader("Available Futures Contracts")
+
+    available_assets = []
+
+    if has_gold:
+        available_assets.append("Gold")
+    if has_ethereum:
+        available_assets.append("Ethereum")
+    if has_bitcoin:
+        available_assets.append("Bitcoin")
+
+    if available_assets:
+        st.success(
+            "Detected active contracts: "
+            + ", ".join(available_assets)
+        )
+    else:
+        st.info(
+            "Gold, Ethereum and Bitcoin will appear here "
+            "when their contracts are present in the active "
+            "CoinDCX Futures instrument list."
+        )
+
+    st.caption(
+        f"Total active Futures contracts discovered: {len(markets)}"
+    )
 
     # --------------------------------------
     # RESTORE USER SELECTIONS
@@ -111,13 +171,16 @@ def render_market_dashboard():
         "Intraday",
     )
 
-    # Correct saved values if options have changed.
     if st.session_state["bigman_selected_asset"] not in markets:
         st.session_state["bigman_selected_asset"] = market_labels[0]
 
-    if st.session_state["bigman_selected_timeframe"] not in timeframe_options:
+    if (
+        st.session_state["bigman_selected_timeframe"]
+        not in timeframe_options
+    ):
         st.session_state["bigman_selected_timeframe"] = (
-            "15min" if "15min" in timeframe_options
+            "15min"
+            if "15min" in timeframe_options
             else timeframe_options[0]
         )
 
@@ -125,10 +188,7 @@ def render_market_dashboard():
         st.session_state["bigman_selected_preset"] = "Intraday"
 
     # Restore widget values after page navigation.
-    if (
-        st.session_state.get("bigman_asset_widget")
-        not in markets
-    ):
+    if st.session_state.get("bigman_asset_widget") not in markets:
         st.session_state["bigman_asset_widget"] = (
             st.session_state["bigman_selected_asset"]
         )
@@ -141,23 +201,20 @@ def render_market_dashboard():
             st.session_state["bigman_selected_timeframe"]
         )
 
-    if (
-        st.session_state.get("bigman_preset_widget")
-        not in PRESETS
-    ):
+    if st.session_state.get("bigman_preset_widget") not in PRESETS:
         st.session_state["bigman_preset_widget"] = (
             st.session_state["bigman_selected_preset"]
         )
 
     # --------------------------------------
-    # MARKET SELECTION
+    # FUTURES CONTRACT SELECTION
     # --------------------------------------
 
     col1, col2 = st.columns(2)
 
     with col1:
         asset_name = st.selectbox(
-            "Select CoinDCX Spot Market",
+            "Select CoinDCX Futures Contract",
             market_labels,
             key="bigman_asset_widget",
             on_change=save_asset,
@@ -168,7 +225,8 @@ def render_market_dashboard():
             "Chart Timeframe",
             timeframe_options,
             format_func=lambda value: TIMEFRAME_LABELS.get(
-                value, value
+                value,
+                value,
             ),
             key="bigman_timeframe_widget",
             on_change=save_timeframe,
@@ -187,8 +245,7 @@ def render_market_dashboard():
     selection = (symbol, interval, preset)
 
     st.caption(
-        f"Provider: CoinDCX | Pair: {symbol} | "
-        "Spot market data"
+        f"Provider: CoinDCX Futures | Contract: {symbol}"
     )
 
     # --------------------------------------
@@ -222,17 +279,15 @@ def render_market_dashboard():
         return
 
     # --------------------------------------
-    # FETCH MARKET DATA
+    # FETCH FUTURES MARKET DATA
     # --------------------------------------
 
     if st.button(
-        "🔄 Fetch Market Data",
+        "🔄 Fetch Futures Market Data",
         type="primary",
         use_container_width=True,
     ):
 
-        # Clear previous results so stale data
-        # cannot be mistaken for a new analysis.
         for key in (
             "bigman_market_result",
             "bigman_market_selection",
@@ -244,11 +299,10 @@ def render_market_dashboard():
             st.session_state.pop(key, None)
 
         with st.spinner(
-            f"Fetching {symbol} candles from CoinDCX..."
+            f"Fetching {symbol} Futures candles from CoinDCX..."
         ):
 
             try:
-                # Fetch the selected chart timeframe.
                 result = analyze_market(
                     api_key=None,
                     symbol=symbol,
@@ -261,12 +315,11 @@ def render_market_dashboard():
                     or result["data"].empty
                 ):
                     raise ValueError(
-                        "The selected chart timeframe returned no candles."
+                        "The selected Futures timeframe returned no candles."
                     )
 
                 market_data_by_timeframe = {}
 
-                # Fetch all timeframes required by the strategy mode.
                 for timeframe in required_timeframes:
 
                     if timeframe == interval:
@@ -284,14 +337,14 @@ def render_market_dashboard():
                         or timeframe_data.empty
                     ):
                         raise ValueError(
-                            f"No candles returned for {timeframe}."
+                            f"No Futures candles returned for {timeframe}."
                         )
 
                     market_data_by_timeframe[timeframe] = (
                         timeframe_data
                     )
 
-                # Save results only after every fetch succeeds.
+                # Save only after every required timeframe succeeds.
                 st.session_state["bigman_market_result"] = result
 
                 st.session_state["bigman_market_selection"] = (
@@ -307,12 +360,12 @@ def render_market_dashboard():
                 st.session_state["bigman_market_error"] = None
 
                 st.success(
-                    f"{symbol}: CoinDCX market data loaded."
+                    f"{symbol}: CoinDCX Futures data loaded successfully."
                 )
 
             except Exception as error:
                 st.session_state["bigman_market_error"] = str(error)
-                st.error(f"Market data error: {error}")
+                st.error(f"Futures market-data error: {error}")
                 return
 
     # --------------------------------------
@@ -332,20 +385,20 @@ def render_market_dashboard():
     )
 
     if market_error:
-        st.error(f"Last market-data error: {market_error}")
+        st.error(f"Last Futures data error: {market_error}")
 
     if result is None or saved_selection != selection:
 
         if result is not None:
             st.info(
                 "Your previous market data belongs to another "
-                "market or timeframe. Press Fetch Market Data "
-                "to load the current selection."
+                "contract or timeframe. Press Fetch Futures Market "
+                "Data to load the current selection."
             )
         else:
             st.info(
-                "Choose a market and strategy mode, then press "
-                "Fetch Market Data."
+                "Choose a Futures contract and strategy mode, "
+                "then press Fetch Futures Market Data."
             )
 
         return
@@ -361,7 +414,7 @@ def render_market_dashboard():
     )
 
     st.caption(
-        f"Exchange: CoinDCX | Pair: {symbol}"
+        f"Exchange: CoinDCX Futures | Contract: {symbol}"
     )
 
     metric1, metric2, metric3 = st.columns(3)
@@ -394,15 +447,15 @@ def render_market_dashboard():
     last_candle_time = result.get("last_candle_time")
 
     st.caption(
-        f"Provider: {result.get('provider', 'CoinDCX')} | "
+        f"Provider: {result.get('provider', 'CoinDCX Futures')} | "
         f"Candles: {result['candles_count']} | "
         f"Last candle: {last_candle_time} (UTC)"
     )
 
     if result["data"].attrs.get("aggregated"):
         st.info(
-            "This chart timeframe is aggregated from a smaller "
-            "CoinDCX candle interval."
+            "This timeframe is aggregated from supported "
+            "CoinDCX Futures candle intervals."
         )
 
     # --------------------------------------
@@ -431,10 +484,10 @@ def render_market_dashboard():
             )
 
     # --------------------------------------
-    # RAW MARKET DATA
+    # RAW FUTURES MARKET DATA
     # --------------------------------------
 
-    with st.expander("View Raw Market Data"):
+    with st.expander("View Raw Futures Market Data"):
         st.dataframe(
             result["data"].tail(50),
             use_container_width=True,
@@ -445,7 +498,9 @@ def render_market_dashboard():
     # --------------------------------------
 
     st.warning(
-        "BIGMAN is currently preparing market analysis only. "
-        "Live orders are disabled. Verify all data and signals "
-        "before making any trading decision."
+        "BIGMAN is preparing Futures market analysis only. "
+        "Live orders are disabled. Futures trading involves "
+        "leverage and can cause rapid losses. Verify contract "
+        "specifications, margin, funding and all signals before "
+        "making any trading decision."
     )
