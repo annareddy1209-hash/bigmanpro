@@ -3,12 +3,13 @@
 BIGMAN Trading Intelligence System
 Central Configuration
 
-CoinDCX Spot market analysis and paper trading.
+CoinDCX Futures market analysis and paper trading.
+Spot market data is disabled.
 Live orders remain disabled.
 """
 
 APP_NAME = "BIGMAN"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 # ==========================================
 # TRADING SAFETY
@@ -17,20 +18,20 @@ APP_VERSION = "1.1.0"
 TRADING_MODE = "PAPER"
 LIVE_ORDERS_ENABLED = False
 PAPER_TRADING_ENABLED = True
+ENABLE_LIVE_TRADING = False
 
 # ==========================================
 # MARKET DATA PROVIDER
 # ==========================================
 
 MARKET_DATA_PROVIDER = "COINDCX"
+MARKET_TYPE = "FUTURES"
 
-# CoinDCX public market data does not require
-# a Twelve Data API key.
 MARKET_DATA_API_KEY_REQUIRED = False
-
-# Markets are loaded dynamically from CoinDCX.
 DYNAMIC_MARKET_DISCOVERY = True
-MARKET_TYPE = "SPOT"
+
+# Discover active CoinDCX Futures instruments.
+FUTURES_MARGIN_CURRENCIES = ["USDT", "INR"]
 
 # ==========================================
 # SUPPORTED TIMEFRAMES
@@ -45,10 +46,10 @@ SUPPORTED_INTERVALS = [
     "1d",
 ]
 
-# 5min is aggregated from 1min candles.
+# 15min is aggregated from 5min candles.
 # 4h is aggregated from 1h candles.
 AGGREGATED_INTERVALS = {
-    "5min": "1min",
+    "15min": "5min",
     "4h": "1h",
 }
 
@@ -59,9 +60,9 @@ AGGREGATED_INTERVALS = {
 DEFAULT_INTERVAL = "15min"
 DEFAULT_CANDLE_LIMIT = 200
 
-# No fixed default instrument.
-# The user selects an active CoinDCX market.
-
+# Instruments are discovered dynamically.
+# Examples when active on CoinDCX Futures:
+# Gold (XAU), Ethereum (ETH), Bitcoin (BTC).
 DEFAULT_SYMBOL = None
 SUPPORTED_SYMBOLS = {}
 CRYPTO_SYMBOLS = []
@@ -134,6 +135,3 @@ PAPER_INITIAL_BALANCE = 10000.0
 
 REQUIRE_STOP_LOSS = True
 REQUIRE_TAKE_PROFIT = True
-
-# Live execution is deliberately unavailable.
-ENABLE_LIVE_TRADING = False
