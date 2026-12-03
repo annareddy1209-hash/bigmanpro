@@ -1,172 +1,129 @@
 
 # ==========================================
-# BIGMAN — COINDCX MARKET DATA ENGINE
-# Provider: CoinDCX public market-data API
-# Public market data does not require an API key.
+# BIGMAN — COINDCX FUTURES MARKET DATA
+# Spot removed. Futures only.
 # ==========================================
 
+import time
 import requests
 import pandas as pd
 
-
 API_BASE = "https://api.coindcx.com"
-MARKETS_URL = f"{API_BASE}/exchange/v1/markets_details"
-CANDLES_URL = f"{API_BASE}/market_data/candles"
+PUBLIC_BASE = "https://public.coindcx.com"
 
-MAX_API_CANDLES = 1000
+ACTIVE_URL = (
+    f"{API_BASE}/exchange/v1/derivatives/futures/data/active_instruments"
+)
+CANDLES_URL = f"{PUBLIC_BASE}/market_data/candlesticks"
 
-# CoinDCX Spot REST candle intervals.
-# 5-minute and 4-hour candles are aggregated from
-# 1-minute and 1-hour candles respectively.
 INTERVAL_CONFIG = {
-    "1min": ("1m", 1, None),
-    "5min": ("1m", 5, "5min"),
-    "15min": ("15m", 1, None),
-    "1h": ("1h", 1, None),
-    "4h": ("1h", 4, "4h"),
-    "1d": ("1d", 1, None),
+    "1min": ("1", 1, None),
+    "5min": ("5", 1, None),
+    "15min": ("5", 3, "15min"),
+    "1h": ("60", 1, None),
+    "4h": ("60", 4, "4h"),
+    "1d": ("1D", 1, None),
 }
 
 SUPPORTED_INTERVALS = list(INTERVAL_CONFIG.keys())
 
 
 def _get_json(url, params=None):
-    """GET a CoinDCX public endpoint and return JSON."""
     try:
         response = requests.get(
             url,
             params=params,
             timeout=25,
-            headers={"User-Agent": "BIGMAN-Trading-Intelligence/1.0"},
+            headers={"User-Agent": "BIGMAN-Futures/1.0"},
         )
         response.raise_for_status()
-        payload = response.json()
-
+        return response.json()
     except requests.RequestException as error:
         raise ValueError(
-            f"CoinDCX market-data connection failed: {error}"
+            f"CoinDCX Futures connection failed: {error}"
         ) from error
-
     except ValueError as error:
         raise ValueError(
-            f"CoinDCX returned invalid JSON: {error}"
+            f"Invalid CoinDCX response: {error}"
         ) from error
-
-    if isinstance(payload, dict):
-        if payload.get("status") == "error" or payload.get("s") == "error":
-            raise ValueError(
-                payload.get("message")
-                or payload.get("error")
-                or "CoinDCX API returned an error."
-            )
-
-    return payload
 
 
 def get_market_details():
-    """Return active CoinDCX Spot market details."""
-    payload = _get_json(MARKETS_URL)
+    """Discover active CoinDCX Futures instruments."""
+    instruments = []
 
-    if not isinstance(payload, list):
-        raise ValueError(
-            "CoinDCX market-details response was not a list."
+    for margin in ("USDT", "INR"):
+        payload = _get_json(
+            ACTIVE_URL,
+            params=[("margin_currency_short_name[]", margin)],
         )
 
-    active_markets = []
-
-    for item in payload:
-        if not isinstance(item, dict):
+        if not isinstance(payload, list):
             continue
 
-        if str(item.get("status", "")).lower() != "active":
-            continue
+        for pair in payload:
+            if isinstance(pair, str) and pair not in instruments:
+                instruments.append(pair)
 
-        if not item.get("pair"):
-            continue
-
-        active_markets.append(item)
-
-    if not active_markets:
+    if not instruments:
         raise ValueError(
-            "CoinDCX returned no active Spot markets."
+            "No active CoinDCX Futures instruments found."
         )
 
-    return active_markets
+    return instruments
 
 
 def get_available_markets():
-    """Return a dynamic {display_name: CoinDCX_pair} mapping."""
+    """Return dynamic Futures market labels and pair identifiers."""
     markets = {}
 
-    for item in get_market_details():
-        target = item.get("target_currency_short_name", "")
-        base = item.get("base_currency_short_name", "")
-        target_name = item.get("target_currency_name", target)
-        pair = item.get("pair")
-
-        if not target or not base or not pair:
-            continue
-
-        label = f"{target}/{base} — {target_name}"
-
-        if label in markets:
-            label = f"{label} ({pair})"
-
+    for pair in get_market_details():
+        clean = pair.replace("B-", "")
+        label = clean.replace("_", "/") + " — Futures"
         markets[label] = pair
 
     if not markets:
-        raise ValueError(
-            "No selectable CoinDCX markets were found."
-        )
+        raise ValueError("No Futures markets available.")
 
     return markets
 
 
 def get_available_timeframes():
-    """Return supported or aggregated timeframes."""
     return SUPPORTED_INTERVALS.copy()
 
 
 def _parse_candles(payload):
-    """Convert CoinDCX candle JSON into validated OHLC data."""
     if isinstance(payload, dict):
+        if payload.get("s") == "error":
+            raise ValueError(
+                payload.get("message", "Futures candle API error.")
+            )
         payload = payload.get("data", [])
 
     if not isinstance(payload, list) or not payload:
-        raise ValueError(
-            "CoinDCX returned no candle data for this market."
-        )
+        raise ValueError("No Futures candles returned.")
 
     df = pd.DataFrame(payload)
 
     required = ["time", "open", "high", "low", "close"]
-    missing = [
-        column for column in required
-        if column not in df.columns
-    ]
+    missing = [c for c in required if c not in df.columns]
 
     if missing:
         raise ValueError(
-            f"CoinDCX candle response is missing: {missing}"
+            f"Missing Futures candle fields: {missing}"
         )
 
     timestamp = pd.to_numeric(df["time"], errors="coerce")
 
-    if timestamp.notna().all():
-        df["datetime"] = pd.to_datetime(
-            timestamp,
-            unit="ms",
-            errors="coerce",
-            utc=True,
-        )
-    else:
-        df["datetime"] = pd.to_datetime(
-            df["time"],
-            errors="coerce",
-            utc=True,
-        )
+    # CoinDCX Futures candle timestamps are milliseconds.
+    df["datetime"] = pd.to_datetime(
+        timestamp,
+        unit="ms",
+        utc=True,
+        errors="coerce",
+    )
 
-    for column in ["open", "high", "low", "close"]:
+    for column in ("open", "high", "low", "close"):
         df[column] = pd.to_numeric(
             df[column],
             errors="coerce",
@@ -184,51 +141,42 @@ def _parse_candles(payload):
         subset=["datetime", "open", "high", "low", "close"]
     )
 
-    df = df.sort_values("datetime").drop_duplicates(
-        subset=["datetime"],
-        keep="last",
-    )
+    df = df.sort_values("datetime")
+    df = df.drop_duplicates("datetime", keep="last")
 
     df = df[
         ["datetime", "open", "high", "low", "close", "volume"]
     ].reset_index(drop=True)
 
     if df.empty:
-        raise ValueError(
-            "CoinDCX returned no valid OHLC candles."
-        )
+        raise ValueError("No valid Futures OHLC candles.")
 
     return df
 
 
 def _aggregate_candles(data, rule):
-    """Aggregate smaller UTC candles into the requested timeframe."""
     indexed = data.set_index("datetime").sort_index()
 
-    aggregated = indexed.resample(
+    result = indexed.resample(
         rule,
         label="left",
         closed="left",
         origin="epoch",
-    ).agg(
-        {
-            "open": "first",
-            "high": "max",
-            "low": "min",
-            "close": "last",
-            "volume": "sum",
-        }
-    )
+    ).agg({
+        "open": "first",
+        "high": "max",
+        "low": "min",
+        "close": "last",
+        "volume": "sum",
+    })
 
-    aggregated = aggregated.dropna(
+    result = result.dropna(
         subset=["open", "high", "low", "close"]
-    )
-
-    result = aggregated.reset_index()
+    ).reset_index()
 
     if result.empty:
         raise ValueError(
-            f"Not enough source candles to build {rule} candles."
+            f"Not enough candles to build {rule} timeframe."
         )
 
     return result
@@ -240,88 +188,77 @@ def fetch_ohlc(
     interval="15min",
     outputsize=200,
 ):
-    """
-    Fetch CoinDCX Spot OHLC candles.
+    """Fetch CoinDCX Futures OHLC data. No API key needed."""
 
-    symbol must be the CoinDCX pair identifier, such as
-    B-BTC_USDT or I-BTC_INR.
-
-    api_key is retained for backward compatibility but is
-    not required for public CoinDCX market data.
-    """
     del api_key
 
     if not isinstance(symbol, str) or not symbol.strip():
-        raise ValueError(
-            "A CoinDCX pair is required. Select an active market first."
-        )
+        raise ValueError("Select a Futures instrument first.")
 
     if interval not in INTERVAL_CONFIG:
         raise ValueError(
-            f"Unsupported timeframe: {interval}. "
-            f"Supported: {', '.join(SUPPORTED_INTERVALS)}"
+            f"Unsupported timeframe: {interval}"
         )
 
-    if isinstance(outputsize, bool) or not isinstance(outputsize, int):
-        raise ValueError(
-            "Output size must be a whole number."
-        )
-
-    if not 1 <= outputsize <= 1000:
+    if (
+        isinstance(outputsize, bool)
+        or not isinstance(outputsize, int)
+        or not 1 <= outputsize <= 1000
+    ):
         raise ValueError(
             "Output size must be between 1 and 1000."
         )
 
-    source_interval, multiplier, resample_rule = (
+    resolution, multiplier, aggregation = (
         INTERVAL_CONFIG[interval]
     )
 
-    requested_source_count = (
-        outputsize * multiplier + multiplier * 2
-        if resample_rule
-        else outputsize
+    source_minutes = {
+        "1": 1,
+        "5": 5,
+        "60": 60,
+        "1D": 1440,
+    }[resolution]
+
+    required_minutes = (
+        outputsize * multiplier * source_minutes
     )
 
-    api_limit = min(
-        MAX_API_CANDLES,
-        requested_source_count,
+    # Extra source candles allow complete resampling.
+    lookback_seconds = (
+        (required_minutes + 3 * source_minutes) * 60
     )
+
+    end_time = int(time.time())
+    start_time = end_time - lookback_seconds
 
     params = {
         "pair": symbol.strip(),
-        "interval": source_interval,
-        "limit": api_limit,
+        "from": start_time,
+        "to": end_time,
+        "resolution": resolution,
+        "pcode": "f",
     }
 
-    payload = _get_json(
-        CANDLES_URL,
-        params=params,
-    )
+    payload = _get_json(CANDLES_URL, params=params)
+    data = _parse_candles(payload)
 
-    market_data = _parse_candles(payload)
+    if aggregation:
+        data = _aggregate_candles(data, aggregation)
 
-    if resample_rule:
-        market_data = _aggregate_candles(
-            market_data,
-            resample_rule,
-        )
+    data = data.tail(outputsize).reset_index(drop=True)
 
-    market_data = (
-        market_data.tail(outputsize).reset_index(drop=True)
-    )
-
-    if market_data.empty:
+    if data.empty:
         raise ValueError(
-            f"No usable {interval} candles returned for {symbol}."
+            f"No {interval} Futures candles for {symbol}."
         )
 
-    market_data.attrs["provider"] = "CoinDCX"
-    market_data.attrs["market_pair"] = symbol.strip()
-    market_data.attrs["requested_interval"] = interval
-    market_data.attrs["source_interval"] = source_interval
-    market_data.attrs["aggregated"] = bool(resample_rule)
-    market_data.attrs["last_candle_time"] = (
-        market_data.iloc[-1]["datetime"]
-    )
+    data.attrs["provider"] = "CoinDCX Futures"
+    data.attrs["market_type"] = "FUTURES"
+    data.attrs["market_pair"] = symbol.strip()
+    data.attrs["requested_interval"] = interval
+    data.attrs["source_resolution"] = resolution
+    data.attrs["aggregated"] = bool(aggregation)
+    data.attrs["last_candle_time"] = data.iloc[-1]["datetime"]
 
-    return market_data
+    return data
